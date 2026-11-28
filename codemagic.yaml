@@ -29,6 +29,7 @@ workflows:
             -destination 'generic/platform=iOS' \
             -configuration Release \
             -derivedDataPath build \
+            NIFORT_API_BASE_URL="${NIFORT_API_BASE_URL:-}" \\
             CODE_SIGNING_ALLOWED=NO
       - name: Package unsigned IPA for Sideloadly
         script: |
