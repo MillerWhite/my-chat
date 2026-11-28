@@ -326,3 +326,60 @@ app.post('/api/messages',auth,async (req,res)=>{
 });
 
 
+
+app.get('/api/conversations/:id/messages',auth,(req,res)=>{
+ if(!isMember(req.params.id,req.user.id)) return res.status(403).json({error:'Нет доступа'});
+ const before=String(req.query.before||'9999-12-31T23:59:59.999Z');
+ const rows=db.prepare('SELECT m.id,m.conversation_id,m.sender_id,m.type,m.body,m.file_url,m.duration,m.created_at,u.username,u.display_name FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? AND m.created_at<? ORDER BY m.created_at DESC LIMIT 60').all(req.params.id,before).reverse();
+ res.json({messages:rows.map(formatMessage)});
+});
+function formatMessage(m){return {id:m.id,conversationId:m.conversation_id,senderId:m.sender_id,type:m.type,body:m.body,fileUrl:m.file_url,duration:m.duration,createdAt:m.created_at,sender:{username:m.username,displayName:m.display_name}};}
+const uploadDir=path.join(DATA,'uploads');fs.mkdirSync(uploadDir,{recursive:true});
+const storage=multer.diskStorage({destination:uploadDir,filename:(req,file,cb)=>cb(null,uid()+path.extname(file.originalname).toLowerCase())});
+const upload=multer({storage,limits:{fileSize:12*1024*1024},fileFilter:(req,file,cb)=>cb(null,/^(audio\\/(webm|ogg|mp4|mpeg|wav|aac)|image\\/(jpeg|png|webp|gif))$/.test(file.mimetype))});
+app.post('/api/upload',auth,upload.single('file'),(req,res)=>{
+ if(!req.file)return res.status(400).json({error:'Поддерживаются аудио и изображения до 12 МБ'});
+ res.json({url:'/media/'+req.file.filename,mime:req.file.mimetype,size:req.file.size});
+});
+app.use('/media',express.static(uploadDir,{maxAge:'7d',immutable:true}));
+io.use((socket,next)=>{
+ try {
+  const p=jwt.verify(socket.handshake.auth?.token,SECRET,{issuer:'nifort-messenger'});
+  const u=db.prepare('SELECT id,username,display_name,avatar FROM users WHERE id=?').get(p.sub);
+  if(!u)return next(new Error('unauthorized'));
+  socket.user=u;next();
+ } catch { next(new Error('unauthorized')); }
+});
+io.on('connection',socket=>{
+ socket.join('user:'+socket.user.id);
+ socket.on('conversation:join',id=>{if(typeof id==='string'&&isMember(id,socket.user.id))socket.join('conversation:'+id);});
+ socket.on('message:send',data=>{
+  if(!data||typeof data.conversationId!=='string'||!isMember(data.conversationId,socket.user.id))return;
+  const type=data.type==='voice'?'voice':'text';
+  const body=type==='text'?String(data.body||'').trim().slice(0,4000):null;
+  const fileUrl=type==='voice'&&typeof data.fileUrl==='string'&&data.fileUrl.startsWith('/media/')?data.fileUrl:null;
+  if(type==='text'&&!body||type==='voice'&&!fileUrl)return;
+  const m={id:uid(),conversation_id:data.conversationId,sender_id:socket.user.id,type,body,file_url:fileUrl,duration:Math.min(600,Math.max(0,Number(data.duration)||0)),created_at:now()};
+  db.prepare('INSERT INTO messages(id,conversation_id,sender_id,type,body,file_url,duration,created_at) VALUES(@id,@conversation_id,@sender_id,@type,@body,@file_url,@duration,@created_at)').run(m);
+  const out=formatMessage({...m,username:socket.user.username,display_name:socket.user.display_name});
+  io.to('conversation:'+data.conversationId).emit('message:new',out);
+  const peers=db.prepare('SELECT user_id FROM members WHERE conversation_id=? AND user_id<>?').all(data.conversationId,socket.user.id);
+  peers.forEach(p=>io.to('user:'+p.user_id).emit('conversation:update',{conversationId:data.conversationId,message:out}));
+ });
+ socket.on('typing',data=>{if(data&&isMember(data.conversationId,socket.user.id))socket.to('conversation:'+data.conversationId).emit('typing',{conversationId:data.conversationId,userId:socket.user.id});});
+});
+app.get('/',(req,res)=>res.status(200).type('text').send('nifort Messenger API'));
+const outboxTimer=setInterval(async()=>{
+ const pending=db.prepare('SELECT * FROM federation_outbox ORDER BY created_at LIMIT 20').all();
+ for(const item of pending) {
+  try {
+   await peerPost(item.node_url,item.pathname,JSON.parse(item.payload));
+   db.prepare('DELETE FROM federation_outbox WHERE id=?').run(item.id);
+  } catch {
+   db.prepare('UPDATE federation_outbox SET attempts=attempts+1 WHERE id=?').run(item.id);
+  }
+ }
+},10000);
+outboxTimer.unref();
+server.listen(PORT,HOST,()=>console.log('Nifort Messenger listening on http://'+HOST+':'+PORT));
+process.on('SIGINT',()=>{clearInterval(outboxTimer);db.close();server.close(()=>process.exit(0));});
