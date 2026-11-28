@@ -35,11 +35,16 @@ CREATE TABLE IF NOT EXISTS channel_members(channel_id TEXT NOT NULL REFERENCES c
 CREATE TABLE IF NOT EXISTS channel_messages(id TEXT PRIMARY KEY, channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE, sender_id TEXT NOT NULL REFERENCES users(id), body TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS channel_messages_time ON channel_messages(channel_id,created_at);
 CREATE TABLE IF NOT EXISTS network_peers(url TEXT PRIMARY KEY, node_id TEXT, last_seen TEXT, status TEXT NOT NULL DEFAULT 'unknown');
+CREATE TABLE IF NOT EXISTS remote_accounts(node_url TEXT NOT NULL, remote_id TEXT NOT NULL, username TEXT NOT NULL, display_name TEXT NOT NULL, shadow_user_id TEXT NOT NULL UNIQUE REFERENCES users(id), PRIMARY KEY(node_url,remote_id));
+CREATE TABLE IF NOT EXISTS federation_outbox(id TEXT PRIMARY KEY, node_url TEXT NOT NULL, pathname TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0);
 `);
 if (!db.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'phone')) db.exec('ALTER TABLE users ADD COLUMN phone TEXT');
 if (!db.prepare('PRAGMA table_info(conversations)').all().some(c => c.name === 'kind')) db.exec("ALTER TABLE conversations ADD COLUMN kind TEXT NOT NULL DEFAULT 'direct'");
 if (!db.prepare('PRAGMA table_info(conversations)').all().some(c => c.name === 'title')) db.exec('ALTER TABLE conversations ADD COLUMN title TEXT');
 if (!db.prepare('PRAGMA table_info(conversations)').all().some(c => c.name === 'owner_id')) db.exec('ALTER TABLE conversations ADD COLUMN owner_id TEXT');
+if (!db.prepare('PRAGMA table_info(conversations)').all().some(c => c.name === 'remote_node_url')) db.exec('ALTER TABLE conversations ADD COLUMN remote_node_url TEXT');
+if (!db.prepare('PRAGMA table_info(conversations)').all().some(c => c.name === 'remote_peer_id')) db.exec('ALTER TABLE conversations ADD COLUMN remote_peer_id TEXT');
+if (!db.prepare('PRAGMA table_info(conversations)').all().some(c => c.name === 'remote_conversation_id')) db.exec('ALTER TABLE conversations ADD COLUMN remote_conversation_id TEXT');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_phone_unique ON users(phone) WHERE phone IS NOT NULL; DROP TABLE IF EXISTS phone_codes;');
 const app = express();
 app.disable('x-powered-by');
@@ -50,6 +55,33 @@ app.use('/api/', rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true
 // Native clients only. The HTTP server exposes API endpoints, not a browser messenger.
 app.get('/health',(req,res)=>res.json({ok:true,service:'nifort-api'}));
 app.get('/federation/v1/hello',(req,res)=>res.json({protocol:'nifort-federation/1',nodeId:NODE_ID,nodeUrl:NODE_URL||null}));
+app.post('/federation/v1/messages',requireFederation,(req,res)=>{
+ const fromNode=String(req.body.fromNodeUrl||'').replace(/\\/$/,'');
+ const fromUser=req.body.fromUser||{}, message=req.body.message||{};
+ const toUserId=String(req.body.toUserId||''), conversationId=String(req.body.conversationId||'');
+ if(!PEER_URLS.includes(fromNode)||!fromUser.id||!fromUser.username||!toUserId||!conversationId) return res.status(403).json({error:'Unknown federation peer or invalid envelope'});
+ if(message.type!=='text'||typeof message.body!=='string'||!message.body.trim()) return res.status(400).json({error:'Federated v1 currently accepts text messages only'});
+ const recipient=db.prepare('SELECT id FROM users WHERE id=?').get(toUserId);
+ if(!recipient) return res.status(404).json({error:'Recipient not found on this node'});
+ const shadow=shadowAccount(fromNode,fromUser);
+ let conversation;
+ if(db.prepare('SELECT 1 FROM conversations WHERE id=?').get(conversationId)) {
+  conversation=db.prepare('SELECT * FROM conversations WHERE id=?').get(conversationId);
+  if(conversation.remote_node_url!==fromNode||!isMember(conversationId,toUserId)) return res.status(403).json({error:'Conversation binding mismatch'});
+ } else {
+  const localConversationId=uid(),ts=now();
+  db.prepare("INSERT INTO conversations(id,created_at,kind,remote_node_url,remote_peer_id,remote_conversation_id) VALUES(?,?,'direct',?,?,?)").run(localConversationId,ts,fromNode,fromUser.id,conversationId);
+  db.prepare('INSERT INTO members(conversation_id,user_id) VALUES(?,?)').run(localConversationId,toUserId);
+  db.prepare('INSERT INTO members(conversation_id,user_id) VALUES(?,?)').run(localConversationId,shadow.id);
+  conversation={id:localConversationId};
+ }
+ const m={id:String(message.id||uid()),conversation_id:conversation.id,sender_id:shadow.id,type:'text',body:String(message.body).slice(0,4000),file_url:null,duration:0,created_at:String(message.createdAt||now())};
+ db.prepare('INSERT OR IGNORE INTO messages(id,conversation_id,sender_id,type,body,file_url,duration,created_at) VALUES(@id,@conversation_id,@sender_id,@type,@body,@file_url,@duration,@created_at)').run(m);
+ const out=formatMessage({...m,username:shadow.username,display_name:shadow.display_name});
+ io.to('conversation:'+conversation.id).emit('message:new',out);
+ io.to('user:'+toUserId).emit('conversation:update',{conversationId:conversation.id,message:out});
+ res.status(202).json({ok:true,conversationId:conversation.id});
+});
 app.get('/federation/v1/users/search',requireFederation,(req,res)=>{
  const q=String(req.query.q||'').trim().replace(/^@/,'').slice(0,30);
  if(q.length<2) return res.json({users:[]});
@@ -71,15 +103,15 @@ const NODE_URL = String(process.env.NIFORT_NODE_URL || '').replace(/\/$/,'');
 const FEDERATION_SECRET = process.env.NIFORT_FEDERATION_SECRET || '';
 const PEER_URLS = [...new Set(String(process.env.NIFORT_PEERS || '').split(',').map(v=>v.trim().replace(/\/$/,'')).filter(v=>/^https?:\/\//i.test(v) && v!==NODE_URL))];
 for (const url of PEER_URLS) db.prepare("INSERT INTO network_peers(url,status) VALUES(?,'configured') ON CONFLICT(url) DO NOTHING").run(url);
-function federationSignature(pathname, timestamp) {
- return crypto.createHmac('sha256',FEDERATION_SECRET).update(timestamp+'.'+pathname).digest('hex');
+function federationSignature(pathname, timestamp, body='') {
+ return crypto.createHmac('sha256',FEDERATION_SECRET).update(timestamp+'.'+pathname+'.'+body).digest('hex');
 }
 function requireFederation(req,res,next) {
  if(!FEDERATION_SECRET) return res.status(503).json({error:'Federation is not configured on this node'});
  const timestamp=String(req.header('x-nifort-time')||'');
  const signature=String(req.header('x-nifort-signature')||'');
  if(!/^\d+$/.test(timestamp)||Math.abs(Date.now()-Number(timestamp))>5*60_000) return res.status(401).json({error:'Expired federation request'});
- const expected=Buffer.from(federationSignature(req.originalUrl.split('?')[0],timestamp));
+ const expected=Buffer.from(federationSignature(req.originalUrl.split('?')[0],timestamp,req.method==='GET'?'':JSON.stringify(req.body||{})));
  const supplied=Buffer.from(signature);
  if(expected.length!==supplied.length||!crypto.timingSafeEqual(expected,supplied)) return res.status(401).json({error:'Invalid federation signature'});
  next();
@@ -90,6 +122,31 @@ async function peerGet(base,pathname) {
  const response=await fetch(base+pathname,{headers:{'x-nifort-time':timestamp,'x-nifort-signature':signature},signal:AbortSignal.timeout(3500)});
  if(!response.ok) throw new Error('Peer returned '+response.status);
  return response.json();
+}
+async function peerPost(base,pathname,payload) {
+ const timestamp=String(Date.now()), body=JSON.stringify(payload);
+ const signature=federationSignature(pathname,timestamp,body);
+ const response=await fetch(base+pathname,{method:'POST',headers:{'content-type':'application/json','x-nifort-time':timestamp,'x-nifort-signature':signature},body,signal:AbortSignal.timeout(5000)});
+ if(!response.ok) throw new Error('Peer returned '+response.status);
+ return response.json();
+}
+function shadowAccount(nodeUrl,remoteUser) {
+ let row=db.prepare('SELECT u.id,u.username,u.display_name,u.avatar FROM remote_accounts r JOIN users u ON u.id=r.shadow_user_id WHERE r.node_url=? AND r.remote_id=?').get(nodeUrl,remoteUser.id);
+ if(row) {
+  db.prepare('UPDATE remote_accounts SET username=?,display_name=? WHERE node_url=? AND remote_id=?').run(remoteUser.username,remoteUser.displayName,nodeUrl,remoteUser.id);
+  return row;
+ }
+ const id='remote-'+uid(), username='r_'+crypto.createHash('sha256').update(nodeUrl+'|'+remoteUser.id).digest('hex').slice(0,18);
+ db.prepare('INSERT INTO users(id,username,display_name,password_hash,created_at) VALUES(?,?,?,?,?)').run(id,username,remoteUser.displayName||remoteUser.username,bcrypt.hashSync(crypto.randomBytes(32).toString('hex'),10),now());
+ db.prepare('INSERT INTO remote_accounts(node_url,remote_id,username,display_name,shadow_user_id) VALUES(?,?,?,?,?)').run(nodeUrl,remoteUser.id,remoteUser.username,remoteUser.displayName||remoteUser.username,id);
+ return {id,username,display_name:remoteUser.displayName||remoteUser.username,avatar:null};
+}
+async function deliverFederated(nodeUrl,payload) {
+ const pathname='/federation/v1/messages';
+ try { await peerPost(nodeUrl,pathname,payload); return true; }
+ catch {
+  db.prepare('INSERT INTO federation_outbox(id,node_url,pathname,payload,created_at) VALUES(?,?,?,?,?)').run(uid(),nodeUrl,pathname,JSON.stringify(payload),now());
+  return false;
 }
 const tokenFor = user => jwt.sign({ sub: user.id }, SECRET, { expiresIn: '30d', issuer: 'nifort-messenger' });
 function auth(req,res,next) {
@@ -151,6 +208,17 @@ app.post('/api/conversations',auth,(req,res)=>{
   if(!other || other.id===req.user.id) return res.status(400).json({error:'Пользователь не найден'});
   const id=conversationBetween(req.user.id,other.id);
   res.json({conversationId:id});
+});
+app.post('/api/conversations/remote',auth,(req,res)=>{
+ const nodeUrl=String(req.body.nodeUrl||'').replace(/\\/$/,'');
+ const remoteUserId=String(req.body.remoteUserId||'');
+ const username=String(req.body.username||'').trim();
+ const displayName=String(req.body.displayName||username).trim();
+ if(!PEER_URLS.includes(nodeUrl)||!remoteUserId||!username) return res.status(400).json({error:'Remote account is not on a configured peer'});
+ const shadow=shadowAccount(nodeUrl,{id:remoteUserId,username,displayName});
+ const id=conversationBetween(req.user.id,shadow.id);
+ db.prepare('UPDATE conversations SET remote_node_url=?,remote_peer_id=? WHERE id=?').run(nodeUrl,remoteUserId,id);
+ res.json({conversationId:id});
 });
 app.get('/api/conversations',auth,(req,res)=>{
  const rows=db.prepare(`SELECT c.id,c.created_at, m.id AS message_id,m.type,m.body,m.file_url,m.created_at AS message_time,m.sender_id,u.id AS other_id,u.username,u.display_name,u.avatar
@@ -238,9 +306,16 @@ app.post('/api/messages',auth,(req,res)=>{
  const m={id:uid(),conversation_id:conversationId,sender_id:req.user.id,type,body,file_url:fileUrl,duration:Math.min(600,Math.max(0,Number(req.body.duration)||0)),created_at:now()};
  db.prepare('INSERT INTO messages(id,conversation_id,sender_id,type,body,file_url,duration,created_at) VALUES(@id,@conversation_id,@sender_id,@type,@body,@file_url,@duration,@created_at)').run(m);
  const out=formatMessage({...m,username:req.user.username,display_name:req.user.display_name});
+ const remote=db.prepare('SELECT remote_node_url,remote_peer_id,remote_conversation_id FROM conversations WHERE id=?').get(conversationId);
+ let delivery='local';
+ if(remote?.remote_node_url) {
+  if(type!=='text') return res.status(400).json({error:'Голосовые и файлы между узлами появятся в следующем обновлении'});
+  const payload={fromNodeUrl:NODE_URL,fromUser:safeUser(req.user),toUserId:remote.remote_peer_id,conversationId:remote.remote_conversation_id||conversationId,message:out};
+  delivery=await deliverFederated(remote.remote_node_url,payload)?'delivered':'pending';
+ }
  io.to('conversation:'+conversationId).emit('message:new',out);
  db.prepare('SELECT user_id FROM members WHERE conversation_id=? AND user_id<>?').all(conversationId,req.user.id).forEach(p=>io.to('user:'+p.user_id).emit('conversation:update',{conversationId,message:out}));
- res.status(201).json({message:out});
+ res.status(201).json({message:out,delivery});
 });
 app.get('/api/conversations/:id/messages',auth,(req,res)=>{
  if(!isMember(req.params.id,req.user.id)) return res.status(403).json({error:'Нет доступа'});
