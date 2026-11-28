@@ -43,7 +43,7 @@ $env:NODE_ENV = "development"
 npm start
 ```
 
-The node listens on port 3000. In the iPhone app, enter the node URL on the sign-in screen. For Windows, set the `NIFORT_NODE_URL` environment variable before launching the app. If the node runs on another PC in your home network, use that PC's LAN IP and port 3000; `127.0.0.1` refers to the same device only.
+The node listens on port 3000. The iPhone app does not ask users for a node address. Its central API URL is injected into the build as `NIFORT_API_BASE_URL`. Deploy the API first using [the Bothost deployment guide](docs/BOTHOST_DEPLOY.md), then set the same HTTPS URL in Codemagic before building the IPA. Windows can still use `NIFORT_NODE_URL` as a local operator setting.
 
 ## Configure a federated node
 
@@ -71,7 +71,7 @@ dotnet run --project windows/Nifort/Nifort.csproj
 
 ## iPhone app — Codemagic + Sideloadly
 
-The repository includes `codemagic.yaml`. Connect `MillerWhite/my-chat` to Codemagic and start the `nifort-iphone-ipa` workflow. It generates the Xcode project, compiles the native SwiftUI app and packages an **unsigned IPA** as `Nifort-unsigned.ipa`.
+The repository includes `codemagic.yaml`. Connect `MillerWhite/my-chat` to Codemagic, add `NIFORT_API_BASE_URL` as an environment variable containing the deployed API HTTPS URL, and start the `nifort-iphone-ipa` workflow. It generates the Xcode project, compiles the native SwiftUI app and packages an **unsigned IPA** as `Nifort-unsigned.ipa`.
 
 1. In Codemagic, add this GitHub repository as an application.
 2. Run the `nifort-iphone-ipa` workflow.
