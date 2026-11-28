@@ -50,7 +50,22 @@ public partial class MainWindow : Window {
     private async void Send_Click(object sender,RoutedEventArgs e) { await SendMessage(); }
     private async void MessageInput_KeyDown(object sender,KeyEventArgs e) { if(e.Key==Key.Enter){e.Handled=true;await SendMessage();} }
     private async Task SendMessage() { if(active==null||string.IsNullOrWhiteSpace(MessageInput.Text))return; var text=MessageInput.Text; MessageInput.Clear(); try { await Post<JsonElement>("/api/messages",new {conversationId=active.Id,type="text",body=text}); await RefreshAsync(); } catch(Exception ex){MessageBox.Show(ex.Message,"nifort");} }
-    private async void NewChat_Click(object sender,RoutedEventArgs e) { var name=Microsoft.VisualBasic.Interaction.InputBox("Логин пользователя","Новый диалог"); if(string.IsNullOrWhiteSpace(name))return; try { var users=await Get<UsersResult>("/api/users/search?q="+Uri.EscapeDataString(name)); var u=users.Users.FirstOrDefault(); if(u==null)throw new Exception("Пользователь не найден"); await Post<JsonElement>("/api/conversations",new {userId=u.Id}); await RefreshAsync(); } catch(Exception ex){MessageBox.Show(ex.Message,"nifort");} }
+    private async void NewChat_Click(object sender,RoutedEventArgs e) {
+        var name=Microsoft.VisualBasic.Interaction.InputBox("Поиск по @username","Новый диалог");
+        if(string.IsNullOrWhiteSpace(name))return;
+        try {
+            var users=await Get<UsersResult>("/api/users/search?q="+Uri.EscapeDataString(name));
+            var u=users.Users.FirstOrDefault();
+            if(u==null)throw new Exception("Пользователь не найден");
+            if(u.Remote==true) {
+                if(string.IsNullOrWhiteSpace(u.NodeUrl))throw new Exception("Узел пользователя не передал адрес");
+                await Post<JsonElement>("/api/conversations/remote",new {nodeUrl=u.NodeUrl,remoteUserId=u.Id,username=u.Username,displayName=u.DisplayName});
+            } else {
+                await Post<JsonElement>("/api/conversations",new {userId=u.Id});
+            }
+            await RefreshAsync();
+        } catch(Exception ex){MessageBox.Show(ex.Message,"nifort");}
+    }
     private static string SessionFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"Nifort","session.bin");
     private static void SaveSession(string value) {
         Directory.CreateDirectory(Path.GetDirectoryName(SessionFile)!);
@@ -115,7 +130,7 @@ public partial class MainWindow : Window {
 }
 public record CodeResult(bool Ok,string? DebugCode);
 public record AuthResult(string Token,User User);
-public record User(string Id,string Username,string DisplayName);
+public record User(string Id,string Username,string DisplayName,string? NodeUrl=null,string? NodeId=null,bool? Remote=null);
 public record Peer(string Id,string Username,string DisplayName);
 public record LastMessage(string Type,string? Body,string CreatedAt);
 public record Conversation(string Id,Peer Peer,LastMessage? LastMessage){public string Preview=>LastMessage?.Type=="voice"?"Голосовое сообщение":LastMessage?.Body??"Начните общение";}
