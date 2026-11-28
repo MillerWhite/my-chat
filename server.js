@@ -270,7 +270,7 @@ app.post('/api/channels',auth,(req,res)=>{
   db.prepare('INSERT INTO channels(id,username,title,description,owner_id,is_public,created_at) VALUES(?,?,?,?,?,?,?)').run(id,username||null,title,description,req.user.id,isPublic?1:0,ts);
   db.prepare("INSERT INTO channel_members(channel_id,user_id,role,joined_at) VALUES(?,?,'owner',?)").run(id,req.user.id,ts);
  } catch(e) { if(String(e.message).includes('UNIQUE')) return res.status(409).json({error:'Ссылка канала уже занята'}); throw e; }
- res.status(201).json({id,username,title,description,isPublic,createdAt:ts});
+ res.status(201).json({id,username,title,description,isPublic,subscribers:1,createdAt:ts});
 });
 app.get('/api/channels',auth,(req,res)=>{
  const q=String(req.query.q||'').trim().replace(/^@/,'').slice(0,40);
