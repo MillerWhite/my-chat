@@ -104,7 +104,10 @@ struct NifortApp: App {
         do {
             let result: ConversationsResponse = try await request("/api/conversations")
             conversations = result.conversations
+            let channelResult: ChannelsResponse = try await request("/api/channels")
+            channels = channelResult.channels
             if let selected { await loadMessages(for: selected) }
+            if let selectedChannel { await openChannel(selectedChannel) }
         } catch { self.error = error.localizedDescription }
     }
     func open(_ item: Conversation) async { selected = item; await loadMessages(for: item) }
