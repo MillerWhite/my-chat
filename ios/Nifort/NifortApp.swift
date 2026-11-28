@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import Security
 
 @main
 struct NifortApp: App {
@@ -14,7 +15,7 @@ struct NifortApp: App {
     @Published var code = ""
     @Published var displayName = ""
     @Published var debugCode: String?
-    @Published var token: String? = UserDefaults.standard.string(forKey: "token")
+    @Published var token: String? = Keychain.load("token")
     @Published var conversations: [Conversation] = []
     @Published var messages: [Message] = []
     @Published var selected: Conversation?
@@ -38,7 +39,7 @@ struct NifortApp: App {
     func verifyCode() async {
         do {
             let result: AuthResponse = try await request("/api/auth/verify-code", body: ["phone": phone, "code": code, "displayName": displayName])
-            token = result.token; UserDefaults.standard.set(result.token, forKey: "token"); UserDefaults.standard.set(result.user.id, forKey: "user_id")
+            token = result.token; Keychain.save(result.token, forKey: "token"); UserDefaults.standard.set(result.user.id, forKey: "user_id")
             error = nil; await refresh()
         } catch { self.error = error.localizedDescription }
     }
@@ -95,7 +96,7 @@ struct NifortApp: App {
         player = AVPlayer(url: url)
         player?.play()
     }
-    func logout() { token = nil; selected = nil; messages = []; conversations = []; UserDefaults.standard.removeObject(forKey: "token") }
+    func logout() { token = nil; selected = nil; messages = []; conversations = []; Keychain.delete("token") }
     func refresh() async {
         guard token != nil else { return }
         do {
@@ -247,3 +248,21 @@ struct UploadResponse: Decodable { let url: String; let mime: String; let size: 
 enum APIError: LocalizedError { case message(String); var errorDescription: String? { if case .message(let s) = self { return s }; return nil } }
 extension MessengerModel { var currentUserId: String { UserDefaults.standard.string(forKey: "user_id") ?? "" } }
 extension View { func fieldStyle() -> some View { self.padding(15).background(Color.white.opacity(0.07)).clipShape(RoundedRectangle(cornerRadius: 14)).overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.08))) } }
+
+enum Keychain {
+    static func save(_ value: String, forKey key: String) {
+        let data = Data(value.utf8)
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: key, kSecValueData as String: data]
+        SecItemDelete(query as CFDictionary)
+        SecItemAdd(query as CFDictionary, nil)
+    }
+    static func load(_ key: String) -> String? {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: key, kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+    static func delete(_ key: String) {
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: key] as CFDictionary)
+    }
+}
