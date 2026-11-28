@@ -223,7 +223,7 @@ struct GlassCard<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         content
-            .background(.ultraThinMaterial.opacity(0.55))
+            .background(.ultraThinMaterial)
             .background(Color(red: 0.075, green: 0.09, blue: 0.105).opacity(0.78))
             .clipShape(RoundedRectangle(cornerRadius: 25, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 25, style: .continuous).stroke(.white.opacity(0.085), lineWidth: 1))
@@ -664,7 +664,7 @@ struct ConversationView: View {
                     Text("@\(conversation.peer.username) · NIFORT NETWORK").font(.system(size: 9, weight: .bold)).tracking(0.8).foregroundStyle(.white.opacity(0.42))
                 }
                 Spacer()
-                Button {} label: { Image(systemName: "ellipsis").font(.system(size: 16, weight: .bold)) }.buttonStyle(QuietButtonStyle())
+                Image(systemName: "lock.shield").font(.system(size: 16, weight: .medium)).foregroundStyle(.mint.opacity(0.8))
             }.padding(17)
             Rectangle().fill(.white.opacity(0.06)).frame(height: 1)
             ScrollViewReader { proxy in
