@@ -23,14 +23,14 @@ if (!SECRET || SECRET.length < 32) throw new Error('Set JWT_SECRET to a random s
 const db = new Database(path.join(DATA, 'messenger.sqlite'));
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
-db.exec(\`
+db.exec(`
 CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL COLLATE NOCASE, display_name TEXT NOT NULL, password_hash TEXT NOT NULL, avatar TEXT, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS conversations(id TEXT PRIMARY KEY, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS members(conversation_id TEXT NOT NULL REFERENCES conversations(id), user_id TEXT NOT NULL REFERENCES users(id), PRIMARY KEY(conversation_id,user_id));
 CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id), sender_id TEXT NOT NULL REFERENCES users(id), type TEXT NOT NULL, body TEXT, file_url TEXT, duration REAL, created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS messages_conversation_time ON messages(conversation_id, created_at);
 CREATE TABLE IF NOT EXISTS reads(user_id TEXT NOT NULL, conversation_id TEXT NOT NULL, last_read_at TEXT NOT NULL, PRIMARY KEY(user_id,conversation_id));
-\`);
+`);
 if (!db.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'phone')) db.exec('ALTER TABLE users ADD COLUMN phone TEXT');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_phone_unique ON users(phone) WHERE phone IS NOT NULL;\nCREATE TABLE IF NOT EXISTS phone_codes(phone TEXT PRIMARY KEY, code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);');
 const app = express();
@@ -56,8 +56,8 @@ async function sendPhoneCode(phone, code) {
   if (!response.ok) throw new Error('Не удалось отправить SMS');
 }
 app.post('/api/auth/request-code', rateLimit({windowMs:15*60_000,limit:4}), async (req,res)=>{
-  const phone=String(req.body.phone||'').replace(/[\\s()-]/g,'');
-  if (!/^\\+[1-9]\\d{7,14}$/.test(phone)) return res.status(400).json({error:'Введите номер в международном формате, например +79991234567'});
+  const phone=String(req.body.phone||'').replace(/[\s()-]/g,'');
+  if (!/^\+[1-9]\d{7,14}$/.test(phone)) return res.status(400).json({error:'Введите номер в международном формате, например +79991234567'});
   const code=String(crypto.randomInt(100000,1000000));
   try {
     await sendPhoneCode(phone,code);
@@ -66,16 +66,16 @@ app.post('/api/auth/request-code', rateLimit({windowMs:15*60_000,limit:4}), asyn
   } catch(e) { res.status(503).json({error:e.message||'Сервис SMS временно недоступен'}); }
 });
 app.post('/api/auth/verify-code', rateLimit({windowMs:15*60_000,limit:10}), (req,res)=>{
-  const phone=String(req.body.phone||'').replace(/[\\s()-]/g,'');
+  const phone=String(req.body.phone||'').replace(/[\s()-]/g,'');
   const code=String(req.body.code||'');
   const row=db.prepare('SELECT * FROM phone_codes WHERE phone=?').get(phone);
   if (!row || row.expires_at<Date.now() || row.attempts>=5) return res.status(400).json({error:'Код истёк. Запросите новый'});
   const hash=crypto.createHash('sha256').update(code).digest('hex');
-  if (!/^\\d{6}$/.test(code) || hash!==row.code_hash) { db.prepare('UPDATE phone_codes SET attempts=attempts+1 WHERE phone=?').run(phone); return res.status(400).json({error:'Неверный код'}); }
+  if (!/^\d{6}$/.test(code) || hash!==row.code_hash) { db.prepare('UPDATE phone_codes SET attempts=attempts+1 WHERE phone=?').run(phone); return res.status(400).json({error:'Неверный код'}); }
   db.prepare('DELETE FROM phone_codes WHERE phone=?').run(phone);
   let user=db.prepare('SELECT id,username,display_name,avatar,created_at,phone FROM users WHERE phone=?').get(phone);
   if (!user) {
-    const username='p'+phone.replace(/\\D/g,'').slice(-18);
+    const username='p'+phone.replace(/\D/g,'').slice(-18);
     const created={id:uid(),username,display_name:String(req.body.displayName||'Пользователь').trim().slice(0,32)||'Пользователь',password_hash:bcrypt.hashSync(crypto.randomBytes(32).toString('hex'),12),created_at:now(),phone};
     db.prepare('INSERT INTO users(id,username,display_name,password_hash,created_at,phone) VALUES(@id,@username,@display_name,@password_hash,@created_at,@phone)').run(created);
     user={id:created.id,username,display_name:created.display_name,avatar:null,created_at:created.created_at,phone};
@@ -118,7 +118,7 @@ app.get('/api/users/search',auth,(req,res)=>{
   res.json({users:users.map(safeUser)});
 });
 function conversationBetween(a,b) {
-  const found=db.prepare(\`SELECT c.id FROM conversations c JOIN members m1 ON m1.conversation_id=c.id AND m1.user_id=? JOIN members m2 ON m2.conversation_id=c.id AND m2.user_id=? LIMIT 1\`).get(a,b);
+  const found=db.prepare(`SELECT c.id FROM conversations c JOIN members m1 ON m1.conversation_id=c.id AND m1.user_id=? JOIN members m2 ON m2.conversation_id=c.id AND m2.user_id=? LIMIT 1`).get(a,b);
   if(found) return found.id;
   const id=uid(), ts=now();
   const tx=db.transaction(()=>{db.prepare('INSERT INTO conversations(id,created_at) VALUES(?,?)').run(id,ts);const add=db.prepare('INSERT INTO members(conversation_id,user_id) VALUES(?,?)');add.run(id,a);add.run(id,b);});
@@ -131,12 +131,12 @@ app.post('/api/conversations',auth,(req,res)=>{
   res.json({conversationId:id});
 });
 app.get('/api/conversations',auth,(req,res)=>{
- const rows=db.prepare(\`SELECT c.id,c.created_at, m.id AS message_id,m.type,m.body,m.file_url,m.created_at AS message_time,m.sender_id,u.id AS other_id,u.username,u.display_name,u.avatar
+ const rows=db.prepare(`SELECT c.id,c.created_at, m.id AS message_id,m.type,m.body,m.file_url,m.created_at AS message_time,m.sender_id,u.id AS other_id,u.username,u.display_name,u.avatar
  FROM conversations c JOIN members mine ON mine.conversation_id=c.id AND mine.user_id=?
  JOIN members peer ON peer.conversation_id=c.id AND peer.user_id<>?
  JOIN users u ON u.id=peer.user_id
  LEFT JOIN messages m ON m.id=(SELECT id FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1)
- ORDER BY COALESCE(m.created_at,c.created_at) DESC\`).all(req.user.id,req.user.id);
+ ORDER BY COALESCE(m.created_at,c.created_at) DESC`).all(req.user.id,req.user.id);
  res.json({conversations:rows.map(r=>({id:r.id,createdAt:r.created_at,peer:{id:r.other_id,username:r.username,displayName:r.display_name,avatar:r.avatar},lastMessage:r.message_id?{type:r.type,body:r.body,fileUrl:r.file_url,createdAt:r.message_time,senderId:r.sender_id}:null}))});
 });
 function isMember(conversationId,userId){return !!db.prepare('SELECT 1 FROM members WHERE conversation_id=? AND user_id=?').get(conversationId,userId);}
@@ -157,7 +157,7 @@ app.post('/api/messages',auth,(req,res)=>{
 app.get('/api/conversations/:id/messages',auth,(req,res)=>{
  if(!isMember(req.params.id,req.user.id)) return res.status(403).json({error:'Нет доступа'});
  const before=String(req.query.before||'9999-12-31T23:59:59.999Z');
- const messages=db.prepare(\`SELECT m.id,m.conversation_id,m.sender_id,m.type,m.body,m.file_url,m.duration,m.created_at,u.username,u.display_name FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? AND m.created_at<? ORDER BY m.created_at DESC LIMIT 60\`).all(req.params.id,before).reverse();
+ const messages=db.prepare(`SELECT m.id,m.conversation_id,m.sender_id,m.type,m.body,m.file_url,m.duration,m.created_at,u.username,u.display_name FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? AND m.created_at<? ORDER BY m.created_at DESC LIMIT 60`).all(req.params.id,before).reverse();
  res.json({messages:messages.map(formatMessage)});
 });
 function formatMessage(m){return {id:m.id,conversationId:m.conversation_id,senderId:m.sender_id,type:m.type,body:m.body,fileUrl:m.file_url,duration:m.duration,createdAt:m.created_at,sender:{username:m.username,displayName:m.display_name}};}
