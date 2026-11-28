@@ -4,6 +4,8 @@
 <dict>
   <key>NIFORT_API_BASE_URL</key>
   <string>$(NIFORT_API_BASE_URL)</string>
+  <key>UIRequiresFullScreen</key>
+  <true/>
   <key>CFBundleDisplayName</key>
   <string>Nifort</string>
   <key>NSLocalNetworkUsageDescription</key>
