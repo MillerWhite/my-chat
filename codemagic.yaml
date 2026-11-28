@@ -1,0 +1,44 @@
+workflows:
+  nifort-iphone-ipa:
+    name: nifort. iPhone IPA (Sideloadly)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+    scripts:
+      - name: Install XcodeGen
+        script: |
+          brew install xcodegen
+      - name: Generate native Xcode project
+        script: |
+          cd ios
+          xcodegen generate
+      - name: Build unsigned iPhone application
+        script: |
+          xcodebuild \
+            -project ios/Nifort.xcodeproj \
+            -scheme Nifort \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Package unsigned IPA for Sideloadly
+        script: |
+          set -e
+          APP_PATH="build/Build/Products/Release-iphoneos/Nifort.app"
+          test -d "$APP_PATH"
+          mkdir -p ipa/Payload
+          ditto "$APP_PATH" "ipa/Payload/Nifort.app"
+          cd ipa
+          /usr/bin/zip -qry "$CM_BUILD_DIR/Nifort-unsigned.ipa" Payload
+    artifacts:
+      - Nifort-unsigned.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - build/Build/Products/Release-iphoneos/Nifort.app
