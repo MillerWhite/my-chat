@@ -69,18 +69,37 @@ $env:NIFORT_NODE_URL = "http://127.0.0.1:3000"
 dotnet run --project windows/Nifort/Nifort.csproj
 ```
 
-## iPhone app
+## iPhone app — Codemagic + Sideloadly
 
-Install Xcode on a Mac and XcodeGen:
+The repository includes `codemagic.yaml`. Connect `MillerWhite/my-chat` to Codemagic and start the `nifort-iphone-ipa` workflow. It generates the Xcode project, compiles the native SwiftUI app and packages an **unsigned IPA** as `Nifort-unsigned.ipa`.
 
-```bash
-brew install xcodegen
-cd ios
-xcodegen generate
-open Nifort.xcodeproj
+1. In Codemagic, add this GitHub repository as an application.
+2. Run the `nifort-iphone-ipa` workflow.
+3. When the build succeeds, download `Nifort-unsigned.ipa` from the build's Artifacts section.
+4. Open Sideloadly on Windows, connect and unlock the iPhone, drag the IPA into Sideloadly, enter your Apple ID and start sideloading.
+5. On iOS 16+, enable Developer Mode if prompted, then trust the developer profile in Settings.
+
+The IPA is intentionally unsigned in Codemagic: Sideloadly signs it with the Apple ID used for installation. A free Apple ID has Apple's sideloading limits: the app signature expires after 7 days and modern iOS allows up to 3 simultaneously sideloaded apps. Sideloadly's refresh feature can renew the app when the computer can reach the iPhone over USB or configured Wi-Fi. See the [official Sideloadly FAQ](https://sideloadly.io/faq).
+
+Official tools: [Codemagic](https://codemagic.io/) · [Sideloadly](https://sideloadly.io/)
+
+## Windows app — standalone EXE
+
+GitHub Actions publishes `Nifort.exe` as the `Nifort-Windows-x64` artifact. It is built self-contained for Windows x64, so the .NET runtime does not need to be installed separately.
+
+1. Open the repository's Actions tab.
+2. Select the latest successful `Build Nifort clients` run.
+3. Download the `Nifort-Windows-x64` artifact ZIP and extract `Nifort.exe`.
+4. Set `NIFORT_NODE_URL` to the address of your Nifort node before starting the app.
+
+To build locally, install the .NET 8 SDK and run:
+
+```powershell
+$env:NIFORT_NODE_URL = "http://127.0.0.1:3000"
+dotnet publish windows/Nifort/Nifort.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/windows
 ```
 
-Select your iPhone, set your Apple Developer signing team, then build and install. The GitHub Actions workflow is intended to compile both native clients; check its latest run before relying on a build artifact.
+The executable is written to `artifacts/windows/Nifort.exe`.
 
 ## Docker (self-hosting only)
 
