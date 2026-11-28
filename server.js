@@ -118,7 +118,7 @@ function requireFederation(req,res,next) {
 }
 async function peerGet(base,pathname) {
  const timestamp=String(Date.now());
- const signature=federationSignature(pathname,timestamp);
+ const signature=federationSignature(pathname.split('?')[0],timestamp);
  const response=await fetch(base+pathname,{headers:{'x-nifort-time':timestamp,'x-nifort-signature':signature},signal:AbortSignal.timeout(3500)});
  if(!response.ok) throw new Error('Peer returned '+response.status);
  return response.json();
@@ -221,10 +221,11 @@ app.post('/api/conversations/remote',auth,(req,res)=>{
  res.json({conversationId:id});
 });
 app.get('/api/conversations',auth,(req,res)=>{
- const rows=db.prepare(`SELECT c.id,c.created_at, m.id AS message_id,m.type,m.body,m.file_url,m.created_at AS message_time,m.sender_id,u.id AS other_id,u.username,u.display_name,u.avatar
+ const rows=db.prepare(`SELECT c.id,c.created_at, m.id AS message_id,m.type,m.body,m.file_url,m.created_at AS message_time,m.sender_id,u.id AS other_id,COALESCE(ra.username,u.username) AS username,COALESCE(ra.display_name,u.display_name) AS display_name,u.avatar
  FROM conversations c JOIN members mine ON mine.conversation_id=c.id AND mine.user_id=?
  JOIN members peer ON peer.conversation_id=c.id AND peer.user_id<>?
  JOIN users u ON u.id=peer.user_id
+ LEFT JOIN remote_accounts ra ON ra.shadow_user_id=u.id
  LEFT JOIN messages m ON m.id=(SELECT id FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1)
  WHERE c.kind='direct' ORDER BY COALESCE(m.created_at,c.created_at) DESC`).all(req.user.id,req.user.id);
  res.json({conversations:rows.map(r=>({id:r.id,createdAt:r.created_at,peer:{id:r.other_id,username:r.username,displayName:r.display_name,avatar:r.avatar},lastMessage:r.message_id?{type:r.type,body:r.body,fileUrl:r.file_url,createdAt:r.message_time,senderId:r.sender_id}:null}))});
@@ -296,20 +297,20 @@ app.post('/api/channels/:id/messages',auth,(req,res)=>{
  res.status(201).json({message:{id:m.id,body,createdAt:m.created_at,sender:safeUser(req.user)}});
 });
 \nfunction isMember(conversationId,userId){return !!db.prepare('SELECT 1 FROM members WHERE conversation_id=? AND user_id=?').get(conversationId,userId);}
-app.post('/api/messages',auth,(req,res)=>{
+app.post('/api/messages',auth,async (req,res)=>{
  const conversationId=String(req.body.conversationId||'');
  if(!isMember(conversationId,req.user.id)) return res.status(403).json({error:'Нет доступа к диалогу'});
  const type=req.body.type==='voice'?'voice':'text';
+ const remote=db.prepare('SELECT remote_node_url,remote_peer_id,remote_conversation_id FROM conversations WHERE id=?').get(conversationId);
+ if(remote?.remote_node_url&&type!=='text') return res.status(400).json({error:'Голосовые и файлы между узлами появятся в следующем обновлении'});
  const body=type==='text'?String(req.body.body||'').trim().slice(0,4000):null;
  const fileUrl=type==='voice'&&typeof req.body.fileUrl==='string'&&req.body.fileUrl.startsWith('/media/')?req.body.fileUrl:null;
  if((type==='text'&&!body)||(type==='voice'&&!fileUrl)) return res.status(400).json({error:'Пустое сообщение'});
  const m={id:uid(),conversation_id:conversationId,sender_id:req.user.id,type,body,file_url:fileUrl,duration:Math.min(600,Math.max(0,Number(req.body.duration)||0)),created_at:now()};
  db.prepare('INSERT INTO messages(id,conversation_id,sender_id,type,body,file_url,duration,created_at) VALUES(@id,@conversation_id,@sender_id,@type,@body,@file_url,@duration,@created_at)').run(m);
  const out=formatMessage({...m,username:req.user.username,display_name:req.user.display_name});
- const remote=db.prepare('SELECT remote_node_url,remote_peer_id,remote_conversation_id FROM conversations WHERE id=?').get(conversationId);
  let delivery='local';
  if(remote?.remote_node_url) {
-  if(type!=='text') return res.status(400).json({error:'Голосовые и файлы между узлами появятся в следующем обновлении'});
   const payload={fromNodeUrl:NODE_URL,fromUser:safeUser(req.user),toUserId:remote.remote_peer_id,conversationId:remote.remote_conversation_id||conversationId,message:out};
   delivery=await deliverFederated(remote.remote_node_url,payload)?'delivered':'pending';
  }
@@ -317,40 +318,5 @@ app.post('/api/messages',auth,(req,res)=>{
  db.prepare('SELECT user_id FROM members WHERE conversation_id=? AND user_id<>?').all(conversationId,req.user.id).forEach(p=>io.to('user:'+p.user_id).emit('conversation:update',{conversationId,message:out}));
  res.status(201).json({message:out,delivery});
 });
-app.get('/api/conversations/:id/messages',auth,(req,res)=>{
- if(!isMember(req.params.id,req.user.id)) return res.status(403).json({error:'Нет доступа'});
- const before=String(req.query.before||'9999-12-31T23:59:59.999Z');
- const messages=db.prepare(`SELECT m.id,m.conversation_id,m.sender_id,m.type,m.body,m.file_url,m.duration,m.created_at,u.username,u.display_name FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? AND m.created_at<? ORDER BY m.created_at DESC LIMIT 60`).all(req.params.id,before).reverse();
- res.json({messages:messages.map(formatMessage)});
-});
-function formatMessage(m){return {id:m.id,conversationId:m.conversation_id,senderId:m.sender_id,type:m.type,body:m.body,fileUrl:m.file_url,duration:m.duration,createdAt:m.created_at,sender:{username:m.username,displayName:m.display_name}};}
-const uploadDir=path.join(DATA,'uploads');fs.mkdirSync(uploadDir,{recursive:true});
-const storage=multer.diskStorage({destination:uploadDir,filename:(req,file,cb)=>cb(null,uid()+path.extname(file.originalname).toLowerCase())});
-const upload=multer({storage,limits:{fileSize:12*1024*1024},fileFilter:(req,file,cb)=>cb(null,/^(audio\/(webm|ogg|mp4|mpeg|wav|aac)|image\/(jpeg|png|webp|gif))$/.test(file.mimetype))});
-app.post('/api/upload',auth,upload.single('file'),(req,res)=>{
- if(!req.file)return res.status(400).json({error:'Поддерживаются аудио и изображения до 12 МБ'});
- res.json({url:'/media/'+req.file.filename,mime:req.file.mimetype,size:req.file.size});
-});
-app.use('/media',express.static(uploadDir,{maxAge:'7d',immutable:true}));
-io.use((socket,next)=>{try{const p=jwt.verify(socket.handshake.auth?.token,SECRET,{issuer:'nifort-messenger'});const u=db.prepare('SELECT id,username,display_name,avatar FROM users WHERE id=?').get(p.sub);if(!u)return next(new Error('unauthorized'));socket.user=u;next();}catch{next(new Error('unauthorized'));}});
-io.on('connection',socket=>{
- socket.join('user:'+socket.user.id);
- socket.on('conversation:join',id=>{if(typeof id==='string'&&isMember(id,socket.user.id))socket.join('conversation:'+id);});
- socket.on('message:send',data=>{
-  if(!data||typeof data.conversationId!=='string'||!isMember(data.conversationId,socket.user.id))return;
-  const type=data.type==='voice'?'voice':'text';
-  const body=type==='text'?String(data.body||'').trim().slice(0,4000):null;
-  const fileUrl=type==='voice'&&typeof data.fileUrl==='string'&&data.fileUrl.startsWith('/media/')?data.fileUrl:null;
-  if(type==='text'&&!body||type==='voice'&&!fileUrl)return;
-  const m={id:uid(),conversation_id:data.conversationId,sender_id:socket.user.id,type,body,file_url:fileUrl,duration:Math.min(600,Math.max(0,Number(data.duration)||0)),created_at:now()};
-  db.prepare('INSERT INTO messages(id,conversation_id,sender_id,type,body,file_url,duration,created_at) VALUES(@id,@conversation_id,@sender_id,@type,@body,@file_url,@duration,@created_at)').run(m);
-  const out=formatMessage({...m,username:socket.user.username,display_name:socket.user.display_name});
-  io.to('conversation:'+data.conversationId).emit('message:new',out);
-  const peers=db.prepare('SELECT user_id FROM members WHERE conversation_id=? AND user_id<>?').all(data.conversationId,socket.user.id);
-  peers.forEach(p=>io.to('user:'+p.user_id).emit('conversation:update',{conversationId:data.conversationId,message:out}));
- });
- socket.on('typing',data=>{if(data&&isMember(data.conversationId,socket.user.id))socket.to('conversation:'+data.conversationId).emit('typing',{conversationId:data.conversationId,userId:socket.user.id});});
-});
-app.get('/',(req,res)=>res.status(200).type('text').send('nifort Messenger API'));
-server.listen(PORT,HOST,()=>console.log('Nifort Messenger listening on http://'+HOST+':'+PORT));
-process.on('SIGINT',()=>{db.close();server.close(()=>process.exit(0));});
+
+
