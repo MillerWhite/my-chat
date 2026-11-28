@@ -70,22 +70,22 @@ public partial class MainWindow : Window {
     }
     private async void NewGroup_Click(object sender,RoutedEventArgs e) { var title=Microsoft.VisualBasic.Interaction.InputBox("Название группы","Новая группа"); if(string.IsNullOrWhiteSpace(title))return; try { await Post<JsonElement>("/api/groups",new {title,description=""}); await RefreshAsync(); } catch(Exception ex){MessageBox.Show(ex.Message,"nifort");} }
     private async void NewChannel_Click(object sender,RoutedEventArgs e) { var title=Microsoft.VisualBasic.Interaction.InputBox("Название канала","Новый канал"); if(string.IsNullOrWhiteSpace(title))return; var username=Microsoft.VisualBasic.Interaction.InputBox("Уникальный адрес канала (латиница)","Новый канал"); try { await Post<JsonElement>("/api/channels",new {title,username,description="",isPublic=true}); MessageBox.Show("Канал создан","nifort"); } catch(Exception ex){MessageBox.Show(ex.Message,"nifort");} }
-    private static string SessionFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"Nifort","session.bin");
+    private static string SessionFile => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"Nifort","session.bin");
     private static void SaveSession(string value) {
-        Directory.CreateDirectory(Path.GetDirectoryName(SessionFile)!);
+        System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(SessionFile)!);
         var encrypted=ProtectedData.Protect(Encoding.UTF8.GetBytes(value),null,DataProtectionScope.CurrentUser);
-        File.WriteAllBytes(SessionFile,encrypted);
+        System.IO.File.WriteAllBytes(SessionFile,encrypted);
     }
     private static string? LoadSession() {
-        try { return File.Exists(SessionFile)?Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(SessionFile),null,DataProtectionScope.CurrentUser)):null; }
+        try { return System.IO.File.Exists(SessionFile)?Encoding.UTF8.GetString(ProtectedData.Unprotect(System.IO.File.ReadAllBytes(SessionFile),null,DataProtectionScope.CurrentUser)):null; }
         catch { return null; }
     }
-    private static void ClearSession() { try { if(File.Exists(SessionFile))File.Delete(SessionFile); } catch { } }
+    private static void ClearSession() { try { if(System.IO.File.Exists(SessionFile))System.IO.File.Delete(SessionFile); } catch { } }
     private async void Record_Click(object sender,RoutedEventArgs e) {
         if (recorder == null) {
             if (active == null) { MessageBox.Show("Сначала откройте диалог.","nifort"); return; }
             try {
-                recordingPath=Path.Combine(Path.GetTempPath(),"nifort-"+Guid.NewGuid()+".wav");
+                recordingPath=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"nifort-"+Guid.NewGuid()+".wav");
                 var format=new WaveFormat(44100,1);
                 writer=new WaveFileWriter(recordingPath,format);
                 recorder=new WaveInEvent { WaveFormat=format };
@@ -113,7 +113,7 @@ public partial class MainWindow : Window {
         } catch(Exception ex) { MessageBox.Show(ex.Message,"Голосовое сообщение"); }
     }
     private async Task UploadAndSendVoice(string path,double duration) {
-        var bytes=await File.ReadAllBytesAsync(path);
+        var bytes=await System.IO.File.ReadAllBytesAsync(path);
         using var form=new MultipartFormDataContent();
         var audio=new ByteArrayContent(bytes); audio.Headers.ContentType=new System.Net.Http.Headers.MediaTypeHeaderValue("audio/wav");
         form.Add(audio,"file","voice.wav");
@@ -124,7 +124,7 @@ public partial class MainWindow : Window {
         if(!response.IsSuccessStatusCode) throw new Exception(json);
         var uploaded=JsonSerializer.Deserialize<UploadResult>(json,Json)!;
         await Post<JsonElement>("/api/messages",new {conversationId=active!.Id,type="voice",fileUrl=uploaded.Url,duration=duration.ToString(System.Globalization.CultureInfo.InvariantCulture)});
-        try { File.Delete(path); } catch { }
+        try { System.IO.File.Delete(path); } catch { }
         await RefreshAsync();
     }
     private void PlayVoice_Click(object sender,RoutedEventArgs e) {
