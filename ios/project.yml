@@ -13,5 +13,6 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.nifort.messenger
         INFOPLIST_KEY_CFBundleDisplayName: Nifort
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Nifort использует микрофон для записи голосовых сообщений."
         SWIFT_VERSION: "5.9"
         TARGETED_DEVICE_FAMILY: "1,2"
