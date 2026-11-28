@@ -336,7 +336,7 @@ app.get('/api/conversations/:id/messages',auth,(req,res)=>{
 function formatMessage(m){return {id:m.id,conversationId:m.conversation_id,senderId:m.sender_id,type:m.type,body:m.body,fileUrl:m.file_url,duration:m.duration,createdAt:m.created_at,sender:{username:m.username,displayName:m.display_name}};}
 const uploadDir=path.join(DATA,'uploads');fs.mkdirSync(uploadDir,{recursive:true});
 const storage=multer.diskStorage({destination:uploadDir,filename:(req,file,cb)=>cb(null,uid()+path.extname(file.originalname).toLowerCase())});
-const upload=multer({storage,limits:{fileSize:12*1024*1024},fileFilter:(req,file,cb)=>cb(null,/^(audio\\/(webm|ogg|mp4|mpeg|wav|aac)|image\\/(jpeg|png|webp|gif))$/.test(file.mimetype))});
+const upload=multer({storage,limits:{fileSize:12*1024*1024},fileFilter:(req,file,cb)=>cb(null,/^(audio\/(webm|ogg|mp4|mpeg|wav|aac)|image\/(jpeg|png|webp|gif))$/.test(file.mimetype))});
 app.post('/api/upload',auth,upload.single('file'),(req,res)=>{
  if(!req.file)return res.status(400).json({error:'Поддерживаются аудио и изображения до 12 МБ'});
  res.json({url:'/media/'+req.file.filename,mime:req.file.mimetype,size:req.file.size});
