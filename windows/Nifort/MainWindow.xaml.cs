@@ -17,7 +17,7 @@ namespace Nifort;
 public partial class MainWindow : Window {
     private static readonly HttpClient Http = new();
     private const string Api = "https://YOUR-MESSENGER-SERVER.example";
-    private string? token, phone;
+    private string? token;
     private Conversation? active;
     private readonly ObservableCollection<Conversation> chats = new();
     private readonly ObservableCollection<Message> messages = new();
@@ -31,8 +31,19 @@ public partial class MainWindow : Window {
     public MainWindow() { InitializeComponent(); ChatList.ItemsSource=chats; MessageList.ItemsSource=messages; timer.Tick += async (_,_) => await RefreshAsync(); token=LoadSession(); if(token!=null){AuthOverlay.Visibility=Visibility.Collapsed; _=RefreshAsync(); timer.Start();} }
     private async Task<T> Get<T>(string path) { using var req=new HttpRequestMessage(HttpMethod.Get,Api+path); if(token!=null) req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token); using var res=await Http.SendAsync(req); var body=await res.Content.ReadAsStringAsync(); if(!res.IsSuccessStatusCode) throw new Exception(body); return JsonSerializer.Deserialize<T>(body,Json)!; }
     private async Task<T> Post<T>(string path,object data) { using var req=new HttpRequestMessage(HttpMethod.Post,Api+path){Content=new StringContent(JsonSerializer.Serialize(data),System.Text.Encoding.UTF8,"application/json")}; if(token!=null) req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token); using var res=await Http.SendAsync(req); var body=await res.Content.ReadAsStringAsync(); if(!res.IsSuccessStatusCode) throw new Exception(body); return JsonSerializer.Deserialize<T>(body,Json)!; }
-    private async void RequestCode_Click(object sender,RoutedEventArgs e) { try { phone=PhoneInput.Text.Trim(); var r=await Post<CodeResult>("/api/auth/request-code",new {phone}); CodeInput.Visibility=Visibility.Visible; VerifyButton.Visibility=Visibility.Visible; AuthStatus.Text=r.DebugCode is null?"Код отправлен. Проверьте SMS.":"Тестовый код: "+r.DebugCode; } catch(Exception ex){AuthStatus.Text=ex.Message;} }
-    private async void Verify_Click(object sender,RoutedEventArgs e) { try { var r=await Post<AuthResult>("/api/auth/verify-code",new {phone,code=CodeInput.Text,displayName=NameInput.Text}); token=r.Token; SaveSession(token); AuthOverlay.Visibility=Visibility.Collapsed; await RefreshAsync(); timer.Start(); } catch(Exception ex){AuthStatus.Text=ex.Message;} }
+    private async void Register_Click(object sender,RoutedEventArgs e) { await Authenticate(true); }
+    private async void Login_Click(object sender,RoutedEventArgs e) { await Authenticate(false); }
+    private async Task Authenticate(bool register) {
+        try {
+            var username=UsernameInput.Text.Trim().ToLowerInvariant();
+            var password=PasswordInput.Password;
+            var payload=register ? new { username, password, displayName=NameInput.Text.Trim() } : new { username, password, displayName=(string?)null };
+            var route=register?"/api/register":"/api/login";
+            var r=await Post<AuthResult>(route,payload);
+            token=r.Token; SaveSession(token); AuthOverlay.Visibility=Visibility.Collapsed;
+            AuthStatus.Text=""; await RefreshAsync(); timer.Start();
+        } catch(Exception ex) { AuthStatus.Text=ex.Message; }
+    }
     private async Task RefreshAsync() { if(token==null)return; try { var r=await Get<ConversationsResult>("/api/conversations"); chats.Clear(); foreach(var c in r.Conversations) chats.Add(c); if(active!=null) await LoadMessages(active); } catch { } }
     private async Task LoadMessages(Conversation c) { var r=await Get<MessagesResult>("/api/conversations/"+c.Id+"/messages"); messages.Clear(); foreach(var m in r.Messages) messages.Add(m); }
     private async void ChatList_SelectionChanged(object sender,SelectionChangedEventArgs e) { if(ChatList.SelectedItem is Conversation c){active=c; HeaderTitle.Text=c.Peer.DisplayName; await LoadMessages(c);} }
