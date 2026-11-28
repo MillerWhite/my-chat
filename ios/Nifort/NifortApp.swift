@@ -14,7 +14,7 @@ struct NifortApp: App {
     @Published var username = ""
     @Published var password = ""
     @Published var displayName = ""
-    @Published var nodeAddress = UserDefaults.standard.string(forKey: "nifort_node_url") ?? ""
+    @Published var nodeAddress = (Bundle.main.object(forInfoDictionaryKey: "NIFORT_API_BASE_URL") as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     @Published var isRegistering = true
     @Published var token: String? = Keychain.load("token")
     @Published var conversations: [Conversation] = []
@@ -29,13 +29,12 @@ struct NifortApp: App {
     private var recorder: AVAudioRecorder?
     private var recordStarted: Date?
     private var player: AVPlayer?
-    private var base: URL { URL(string: (nodeAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "http://127.0.0.1:3000/" : (nodeAddress.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("/") ? nodeAddress.trimmingCharacters(in: .whitespacesAndNewlines) : nodeAddress.trimmingCharacters(in: .whitespacesAndNewlines) + "/")))! }
+    private var base: URL { URL(string: nodeAddress.hasSuffix("/") ? nodeAddress : nodeAddress + "/") ?? URL(string: "https://invalid.nifort.app/")! }
 
     func authenticate() async {
         do {
             let address = nodeAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !address.isEmpty, let node = URL(string: address), ["http", "https"].contains(node.scheme ?? ""), node.host != nil else { throw APIError.message("Укажите адрес узла nifort.") }
-            UserDefaults.standard.set(address, forKey: "nifort_node_url")
+            guard !address.isEmpty, let node = URL(string: address), ["http", "https"].contains(node.scheme ?? ""), node.host != nil else { throw APIError.message("Сервис nifort ещё не подключён. Попробуйте позже.") }
             let path = isRegistering ? "/api/register" : "/api/login"
             var payload = ["username": username.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), "password": password]
             if isRegistering { payload["displayName"] = displayName }
@@ -279,91 +278,140 @@ struct AvatarView: View {
 struct AuthView: View {
     @EnvironmentObject var m: MessengerModel
     @FocusState private var focused: Field?
-    enum Field { case node, name, username, password }
+    @State private var revealPassword = false
+    enum Field { case name, username, password }
+
+    private let silver = Color(red: 0.84, green: 0.87, blue: 0.91)
+    private let muted = Color(red: 0.48, green: 0.51, blue: 0.57)
+
     var body: some View {
         ZStack {
-            PremiumBackdrop()
-            ScrollView {
-                VStack(spacing: 0) {
-                    Spacer(minLength: 35)
-                    ZStack {
-                        Circle().fill(.mint.opacity(0.11)).frame(width: 102, height: 102).blur(radius: 18)
-                        Image(systemName: "bubble.left.and.bubble.right.fill")
-                            .font(.system(size: 35, weight: .light))
-                            .foregroundStyle(LinearGradient(colors: [.white, Color(red: 0.61, green: 0.88, blue: 0.77)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .shadow(color: .mint.opacity(0.4), radius: 22)
-                    }.padding(.bottom, 15)
-                    Text("nifort.").font(.system(size: 42, weight: .bold, design: .rounded)).tracking(-1.7)
-                    Text("YOUR WORLD. YOUR CONVERSATIONS.")
-                        .font(.system(size: 9, weight: .semibold, design: .rounded)).tracking(2.4)
-                        .foregroundStyle(.white.opacity(0.42)).padding(.top, 6)
-                    GlassCard {
-                        VStack(alignment: .leading, spacing: 15) {
-                            HStack {
-                                Text(m.isRegistering ? "Создать аккаунт" : "С возвращением")
-                                    .font(.system(size: 23, weight: .semibold, design: .rounded))
-                                Spacer()
-                                Image(systemName: "lock.shield").foregroundStyle(.mint.opacity(0.85))
-                            }.padding(.bottom, 2)
-                            Text("АДРЕС УЗЛА").font(.system(size: 9, weight: .bold)).tracking(1.5).foregroundStyle(.white.opacity(0.42))
-                            TextField("https://ваш-узел", text: $m.nodeAddress)
-                                .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                                .focused($focused, equals: .node).premiumField()
-                            HStack(spacing: 7) {
-                                authTab("Регистрация", selected: m.isRegistering) { withAnimation(.spring(response: 0.32)) { m.isRegistering = true } }
-                                authTab("Войти", selected: !m.isRegistering) { withAnimation(.spring(response: 0.32)) { m.isRegistering = false } }
-                            }.padding(4).background(.black.opacity(0.22)).clipShape(RoundedRectangle(cornerRadius: 14))
-                            if m.isRegistering {
-                                Text("ИМЯ").font(.system(size: 9, weight: .bold)).tracking(1.5).foregroundStyle(.white.opacity(0.42))
-                                TextField("Как к вам обращаться", text: $m.displayName)
-                                    .focused($focused, equals: .name).premiumField()
-                                    .transition(.move(edge: .top).combined(with: .opacity))
-                            }
-                            Text("USERNAME").font(.system(size: 9, weight: .bold)).tracking(1.5).foregroundStyle(.white.opacity(0.42))
-                            TextField("@username", text: $m.username)
-                                .textInputAutocapitalization(.never).autocorrectionDisabled()
-                                .focused($focused, equals: .username).premiumField()
-                            Text("ПАРОЛЬ").font(.system(size: 9, weight: .bold)).tracking(1.5).foregroundStyle(.white.opacity(0.42))
-                            SecureField("Минимум 8 символов", text: $m.password)
-                                .focused($focused, equals: .password).premiumField()
-                            Button {
-                                focused = nil
-                                Task { await m.authenticate() }
-                            } label: {
-                                HStack {
-                                    Spacer()
-                                    Text(m.isRegistering ? "Создать аккаунт" : "Войти в nifort.")
-                                    Image(systemName: "arrow.up.right").font(.system(size: 13, weight: .bold))
-                                    Spacer()
-                                }
-                            }.buttonStyle(AccentButtonStyle())
-                            Text("Без SMS · Без номера телефона · Ваши чаты")
-                                .font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.36))
-                                .frame(maxWidth: .infinity).padding(.top, 2)
-                        }.padding(22)
+            Color(red: 0.018, green: 0.02, blue: 0.027).ignoresSafeArea()
+            GeometryReader { proxy in
+                Circle().fill(.white.opacity(0.055)).frame(width: 300, height: 300).blur(radius: 90)
+                    .position(x: proxy.size.width * 0.84, y: proxy.size.height * 0.13)
+                Circle().fill(Color(red: 0.43, green: 0.49, blue: 0.58).opacity(0.12)).frame(width: 340, height: 340).blur(radius: 100)
+                    .position(x: proxy.size.width * 0.08, y: proxy.size.height * 0.82)
+            }.ignoresSafeArea()
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack {
+                        HStack(spacing: 9) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 13).fill(LinearGradient(colors: [.white, Color(red: 0.57, green: 0.61, blue: 0.69)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                Image(systemName: "bubble.left.and.bubble.right.fill").font(.system(size: 17, weight: .semibold)).foregroundStyle(Color.black.opacity(0.85))
+                            }.frame(width: 39, height: 39)
+                            Text("nifort").font(.system(size: 24, weight: .bold, design: .rounded)).tracking(-1.1)
+                            Text(".").font(.system(size: 24, weight: .bold)).foregroundStyle(.white.opacity(0.45)).padding(.leading, -8)
+                        }
+                        Spacer()
+                        Text("PRIVATE MESSENGER").font(.system(size: 8, weight: .bold, design: .rounded)).tracking(1.7).foregroundStyle(muted)
                     }
-                    .frame(maxWidth: 440)
-                    .padding(.horizontal, 22)
-                    .padding(.top, 28)
-                    Spacer(minLength: 40)
+                    .padding(.top, 14)
+
+                    VStack(alignment: .leading, spacing: 13) {
+                        Text("ТВОЁ
+ПРОСТРАНСТВО.")
+                            .font(.system(size: min(proxyWidth * 0.105, 43), weight: .bold, design: .rounded))
+                            .tracking(-1.9).lineSpacing(-3).foregroundStyle(silver)
+                        Text("Общение без лишнего шума.")
+                            .font(.system(size: 15, weight: .regular)).foregroundStyle(muted)
+                    }
+                    .padding(.top, 58).padding(.bottom, 34)
+
+                    VStack(alignment: .leading, spacing: 22) {
+                        HStack(spacing: 8) {
+                            authMode("Регистрация", active: m.isRegistering) { withAnimation(.easeInOut(duration: 0.2)) { m.isRegistering = true } }
+                            authMode("Войти", active: !m.isRegistering) { withAnimation(.easeInOut(duration: 0.2)) { m.isRegistering = false } }
+                        }
+                        VStack(alignment: .leading, spacing: 16) {
+                            if m.isRegistering {
+                                authInputLabel("ИМЯ")
+                                TextField("Как тебя называть", text: $m.displayName)
+                                    .focused($focused, equals: .name).premiumField()
+                                    .textContentType(.name).textInputAutocapitalization(.words)
+                            }
+                            authInputLabel("USERNAME")
+                            HStack(spacing: 8) {
+                                Text("@").foregroundStyle(muted)
+                                TextField("твой ник", text: $m.username)
+                                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                                    .focused($focused, equals: .username).textContentType(.username)
+                            }.premiumField()
+                            authInputLabel("ПАРОЛЬ")
+                            HStack(spacing: 8) {
+                                Group {
+                                    if revealPassword {
+                                        TextField("Не менее 8 символов", text: $m.password)
+                                    } else {
+                                        SecureField("Не менее 8 символов", text: $m.password)
+                                    }
+                                }
+                                .textContentType(m.isRegistering ? .newPassword : .password)
+                                .focused($focused, equals: .password)
+                                Button { revealPassword.toggle() } label: {
+                                    Image(systemName: revealPassword ? "eye.slash" : "eye").foregroundStyle(muted)
+                                }.buttonStyle(.plain)
+                            }.premiumField()
+                        }
+
+                        Button {
+                            focused = nil
+                            Task { await m.authenticate() }
+                        } label: {
+                            HStack {
+                                Spacer()
+                                Text(m.isRegistering ? "Создать аккаунт" : "Продолжить")
+                                    .font(.system(size: 15, weight: .semibold))
+                                Image(systemName: "arrow.right").font(.system(size: 13, weight: .semibold))
+                                Spacer()
+                            }.foregroundStyle(.black).padding(.vertical, 17)
+                                .background(LinearGradient(colors: [.white, Color(red: 0.72, green: 0.76, blue: 0.82)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
+                        }.buttonStyle(.plain)
+
+                        HStack(spacing: 7) {
+                            Image(systemName: "lock.fill").font(.system(size: 10))
+                            Text("Без номера телефона · Без SMS")
+                                .font(.system(size: 11, weight: .medium))
+                        }.foregroundStyle(muted).frame(maxWidth: .infinity)
+                    }
+                    .padding(22)
+                    .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 25, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 25, style: .continuous).stroke(.white.opacity(0.09), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.35), radius: 28, x: 0, y: 16)
+
+                    HStack {
+                        Spacer()
+                        Text("NIFORT  ·  YOUR SPACE")
+                            .font(.system(size: 8, weight: .bold, design: .rounded)).tracking(2.2).foregroundStyle(.white.opacity(0.22))
+                        Spacer()
+                    }.padding(.top, 28).padding(.bottom, 30)
                 }
+                .padding(.horizontal, 24)
+                .frame(minHeight: proxy.size.height, alignment: .top)
+                .frame(maxWidth: 480)
+                .frame(maxWidth: .infinity)
             }
         }
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .preferredColorScheme(.dark)
     }
-    private func authTab(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+
+    private var proxyWidth: CGFloat { UIScreen.main.bounds.width }
+    private func authInputLabel(_ value: String) -> some View {
+        Text(value).font(.system(size: 9, weight: .bold, design: .rounded)).tracking(1.8).foregroundStyle(muted)
+    }
+    private func authMode(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title).font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(selected ? Color(red: 0.06, green: 0.11, blue: 0.09) : .white.opacity(0.62))
-                .frame(maxWidth: .infinity).padding(.vertical, 11)
+                .foregroundStyle(active ? .black : .white.opacity(0.58))
+                .frame(maxWidth: .infinity).padding(.vertical, 13)
                 .background {
-                    if selected {
-                        RoundedRectangle(cornerRadius: 11).fill(Color(red: 0.72, green: 0.92, blue: 0.82))
-                            .matchedGeometryEffect(id: "auth-tab", in: authNamespace)
-                    }
+                    if active { RoundedRectangle(cornerRadius: 13).fill(LinearGradient(colors: [.white, Color(red: 0.72, green: 0.76, blue: 0.82)], startPoint: .top, endPoint: .bottom)) }
                 }
         }.buttonStyle(.plain)
     }
-    @Namespace private var authNamespace
 }
 
 struct ChatHomeView: View {
@@ -371,133 +419,234 @@ struct ChatHomeView: View {
     @State private var showNew = false
     @State private var showGroup = false
     @State private var showChannels = false
+    @State private var showConversation = false
     @State private var section = "Чаты"
     @State private var search = ""
+    @State private var showProfile = false
+
+    private let silver = Color(red: 0.84, green: 0.87, blue: 0.91)
+    private let muted = Color(red: 0.48, green: 0.51, blue: 0.57)
+
     var filteredChats: [Conversation] {
         m.conversations.filter { c in
             let matchesSection = section == "Группы" ? c.kind == "group" : c.kind != "group"
             return matchesSection && (search.isEmpty || c.peer.displayName.localizedCaseInsensitiveContains(search) || c.peer.username.localizedCaseInsensitiveContains(search))
         }
     }
+
     var body: some View {
-        NavigationSplitView {
-            VStack(spacing: 0) {
-                HStack(spacing: 11) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 13).fill(LinearGradient(colors: [.white, Color(red: 0.56, green: 0.85, blue: 0.72)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                        Image(systemName: "bubble.left.and.bubble.right.fill").font(.system(size: 17)).foregroundStyle(Color(red: 0.04, green: 0.09, blue: 0.07))
-                    }.frame(width: 42, height: 42).shadow(color: .mint.opacity(0.2), radius: 12)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("nifort.").font(.system(size: 24, weight: .bold, design: .rounded)).tracking(-0.7)
-                        Text("MESSENGER").font(.system(size: 8, weight: .bold)).tracking(2.1).foregroundStyle(.white.opacity(0.37))
-                    }
-                    Spacer()
-                    Button { showNew = true } label: { Image(systemName: "square.and.pencil").font(.system(size: 17, weight: .medium)) }.buttonStyle(QuietButtonStyle())
-                }.padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 17)
-                HStack(spacing: 7) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.38))
-                    TextField("Поиск чатов", text: $search).font(.system(size: 13)).textInputAutocapitalization(.never)
-                }.padding(.horizontal, 13).padding(.vertical, 12)
-                    .background(.white.opacity(0.055)).clipShape(RoundedRectangle(cornerRadius: 14))
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.06), lineWidth: 1))
-                    .padding(.horizontal, 16).padding(.bottom, 15)
-                HStack(spacing: 4) {
-                    sectionTab("Чаты", icon: "bubble.left.and.bubble.right", count: m.conversations.filter { $0.kind != "group" }.count)
-                    sectionTab("Группы", icon: "person.2", count: m.conversations.filter { $0.kind == "group" }.count)
-                    sectionTab("Каналы", icon: "dot.radiowaves.left.and.right", count: m.channels.count)
-                }.padding(4).background(.black.opacity(0.22)).clipShape(RoundedRectangle(cornerRadius: 15))
-                    .padding(.horizontal, 16).padding(.bottom, 13)
-                ScrollView(showsIndicators: false) {
-                    LazyVStack(spacing: 5) {
-                        if section == "Каналы" {
-                            ForEach(m.channels) { channel in
-                                Button { Task { await m.openChannel(channel) } } label: {
-                                    HStack(spacing: 12) {
-                                        AvatarView(title: channel.title, size: 46)
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Text(channel.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-                                            Text("@\(channel.username ?? "channel") · \(channel.subscribers) подписчиков").font(.system(size: 10)).foregroundStyle(.white.opacity(0.43)).lineLimit(1)
-                                        }
-                                        Spacer()
-                                        Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(0.22))
-                                    }.padding(10).background(m.selectedChannel?.id == channel.id ? .white.opacity(0.09) : .clear)
-                                        .clipShape(RoundedRectangle(cornerRadius: 17))
-                                }.buttonStyle(.plain)
-                            }
-                        } else {
-                            ForEach(filteredChats) { c in
-                                Button {
-                                    withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) { section = c.kind == "group" ? "Группы" : "Чаты" }
-                                    Task { await m.open(c) }
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        AvatarView(title: c.peer.displayName, size: 47)
-                                        VStack(alignment: .leading, spacing: 5) {
-                                            HStack {
-                                                Text(c.title ?? c.peer.displayName).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
-                                                Spacer(minLength: 4)
-                                                Text(c.lastMessage?.createdAt ?? "").font(.system(size: 9, weight: .medium, design: .rounded)).foregroundStyle(.white.opacity(0.28)).lineLimit(1)
-                                            }
-                                            Text(c.lastMessage?.type == "voice" ? "Голосовое сообщение" : (c.lastMessage?.body ?? "Начните общение"))
-                                                .font(.system(size: 11)).foregroundStyle(.white.opacity(0.44)).lineLimit(1)
-                                        }
-                                        if m.selected?.id == c.id { Circle().fill(Color(red: 0.68, green: 0.92, blue: 0.80)).frame(width: 5, height: 5) }
-                                    }.padding(10)
-                                        .background(m.selected?.id == c.id ? .white.opacity(0.085) : .clear)
-                                        .clipShape(RoundedRectangle(cornerRadius: 17))
-                                }.buttonStyle(.plain)
-                            }
-                        }
-                    }.padding(.horizontal, 12).padding(.bottom, 14)
+        NavigationStack {
+            ZStack {
+                Color(red: 0.018, green: 0.02, blue: 0.027).ignoresSafeArea()
+                VStack(spacing: 0) {
+                    header
+                    searchBar
+                    categoryBar
+                    if section == "Каналы" { channelList }
+                    else { chatList }
                 }
-                HStack(spacing: 8) {
-                    Button { showGroup = true } label: { Label("Группа", systemImage: "person.2.badge.plus").font(.system(size: 11, weight: .semibold)).frame(maxWidth: .infinity) }.buttonStyle(QuietButtonStyle())
-                    Button { showChannels = true } label: { Label("Канал", systemImage: "dot.radiowaves.left.and.right").font(.system(size: 11, weight: .semibold)).frame(maxWidth: .infinity) }.buttonStyle(QuietButtonStyle())
-                }.padding(.horizontal, 14).padding(.bottom, 10)
-                Button(role: .destructive) { m.logout() } label: {
-                    HStack { Image(systemName: "rectangle.portrait.and.arrow.right"); Text("Выйти из аккаунта"); Spacer() }
-                        .font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.38)).padding(.horizontal, 19).padding(.vertical, 12)
-                }.buttonStyle(.plain)
             }
-            .background(Color(red: 0.055, green: 0.07, blue: 0.082).opacity(0.91))
-            .overlay(alignment: .trailing) { Rectangle().fill(.white.opacity(0.06)).frame(width: 1) }
-            .navigationSplitViewColumnWidth(min: 290, ideal: 330, max: 390)
+            .safeAreaInset(edge: .bottom, spacing: 0) { bottomDock }
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(isPresented: $showConversation) {
+                Group {
+                    if let channel = m.selectedChannel { ChannelConversationView(channel: channel) }
+                    else if let conversation = m.selected { ConversationView(conversation: conversation) }
+                    else { EmptyChatView(onNew: { showNew = true }) }
+                }
+                .toolbar(.hidden, for: .navigationBar)
+            }
             .sheet(isPresented: $showNew) { NewChatView().environmentObject(m).presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
             .sheet(isPresented: $showGroup) { GroupCreateSheet().environmentObject(m).presentationDetents([.medium]).presentationDragIndicator(.visible) }
             .sheet(isPresented: $showChannels) { ChannelDirectorySheet().environmentObject(m).presentationDetents([.large]).presentationDragIndicator(.visible) }
-        } detail: {
-            Group {
-                if let channel = m.selectedChannel { ChannelConversationView(channel: channel) }
-                else if let c = m.selected { ConversationView(conversation: c) }
-                else { EmptyChatView(onNew: { showNew = true }) }
-            }
-            .background(Color(red: 0.035, green: 0.045, blue: 0.055).opacity(0.82))
+            .sheet(isPresented: $showProfile) { profileSheet }
         }
-        .navigationSplitViewStyle(.balanced)
-        .animation(.spring(response: 0.36, dampingFraction: 0.84), value: section)
+        .tint(silver)
+        .preferredColorScheme(.dark)
     }
-    private func sectionTab(_ title: String, icon: String, count: Int) -> some View {
+
+    private var header: some View {
+        HStack(spacing: 11) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(LinearGradient(colors: [.white, Color(red: 0.57, green: 0.61, blue: 0.69)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                Image(systemName: "bubble.left.and.bubble.right.fill").font(.system(size: 16, weight: .semibold)).foregroundStyle(.black)
+            }.frame(width: 40, height: 40)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("nifort.").font(.system(size: 23, weight: .bold, design: .rounded)).tracking(-1)
+                Text("MESSENGER").font(.system(size: 8, weight: .bold, design: .rounded)).tracking(2.2).foregroundStyle(muted)
+            }
+            Spacer()
+            Button { showNew = true } label: {
+                Image(systemName: "square.and.pencil").font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(silver).frame(width: 42, height: 42)
+                    .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14))
+            }.buttonStyle(.plain)
+            Button { showProfile = true } label: {
+                ZStack {
+                    Circle().fill(LinearGradient(colors: [.white, Color(red: 0.48, green: 0.52, blue: 0.59)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    Image(systemName: "person.fill").font(.system(size: 15)).foregroundStyle(.black.opacity(0.8))
+                }.frame(width: 40, height: 40)
+            }.buttonStyle(.plain)
+        }
+        .padding(.horizontal, 21).padding(.top, 8).padding(.bottom, 20)
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .medium)).foregroundStyle(muted)
+            TextField(section == "Каналы" ? "Найти канал" : "Поиск по диалогам", text: $search)
+                .font(.system(size: 14)).textInputAutocapitalization(.never).autocorrectionDisabled()
+        }
+        .padding(.horizontal, 15).frame(height: 48)
+        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 15).stroke(.white.opacity(0.065), lineWidth: 1))
+        .padding(.horizontal, 20).padding(.bottom, 18)
+        .onChange(of: search) { _, value in if section == "Каналы" { Task { await m.searchChannels(value) } } }
+    }
+
+    private var categoryBar: some View {
+        HStack(spacing: 5) {
+            category("Чаты", count: m.conversations.filter { $0.kind != "group" }.count)
+            category("Группы", count: m.conversations.filter { $0.kind == "group" }.count)
+            category("Каналы", count: m.channels.count)
+        }
+        .padding(5).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 17))
+        .padding(.horizontal, 20).padding(.bottom, 13)
+    }
+
+    private func category(_ name: String, count: Int) -> some View {
         Button {
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) {
-                section = title
+            withAnimation(.easeInOut(duration: 0.2)) {
+                section = name
+                m.selected = nil
                 m.selectedChannel = nil
-                if title == "Каналы" { m.selected = nil }
             }
         } label: {
-            VStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 14, weight: .medium))
-                Text(title).font(.system(size: 10, weight: .semibold))
-                Text("\(count)").font(.system(size: 8, weight: .medium, design: .rounded)).foregroundStyle(.white.opacity(0.35))
+            VStack(spacing: 4) {
+                Text(name).font(.system(size: 12, weight: .semibold))
+                Text("\(count)").font(.system(size: 9, weight: .medium, design: .rounded)).foregroundStyle(.white.opacity(0.34))
             }
-            .foregroundStyle(section == title ? Color(red: 0.73, green: 0.94, blue: 0.84) : .white.opacity(0.43))
-            .frame(maxWidth: .infinity).padding(.vertical, 9)
+            .foregroundStyle(section == name ? .black : muted)
+            .frame(maxWidth: .infinity).padding(.vertical, 10)
             .background {
-                if section == title {
-                    RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.085))
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.075), lineWidth: 1))
+                if section == name {
+                    RoundedRectangle(cornerRadius: 13).fill(LinearGradient(colors: [.white, Color(red: 0.72, green: 0.76, blue: 0.82)], startPoint: .top, endPoint: .bottom))
                 }
             }
         }.buttonStyle(.plain)
+    }
+
+    private var chatList: some View {
+        ScrollView(showsIndicators: false) {
+            LazyVStack(spacing: 3) {
+                if filteredChats.isEmpty {
+                    emptyState(title: search.isEmpty ? "Пока тихо" : "Ничего не найдено",
+                               subtitle: search.isEmpty ? "Начни новый диалог — он появится здесь." : "Попробуй изменить запрос.")
+                } else {
+                    ForEach(filteredChats) { item in
+                        Button {
+                            Task {
+                                await m.open(item)
+                                showConversation = true
+                            }
+                        } label: {
+                            HStack(spacing: 13) {
+                                AvatarView(title: item.title ?? item.peer.displayName, size: 52)
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack(spacing: 8) {
+                                        Text(item.title ?? item.peer.displayName).font(.system(size: 15, weight: .semibold)).foregroundStyle(silver).lineLimit(1)
+                                        Spacer(minLength: 4)
+                                        Text(item.lastMessage?.createdAt ?? "").font(.system(size: 9, weight: .medium, design: .rounded)).foregroundStyle(muted).lineLimit(1)
+                                    }
+                                    Text(item.lastMessage?.type == "voice" ? "Голосовое сообщение" : (item.lastMessage?.body ?? "Начните общение"))
+                                        .font(.system(size: 12)).foregroundStyle(muted).lineLimit(1)
+                                }
+                            }.padding(.horizontal, 13).padding(.vertical, 12)
+                            .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        Rectangle().fill(.white.opacity(0.045)).frame(height: 1).padding(.leading, 78)
+                    }
+                }
+            }.padding(.horizontal, 15).padding(.bottom, 18)
+        }
+    }
+
+    private var channelList: some View {
+        ScrollView(showsIndicators: false) {
+            LazyVStack(spacing: 3) {
+                if m.channels.isEmpty {
+                    emptyState(title: "Каналов пока нет", subtitle: "Найди интересный канал или создай свой.")
+                } else {
+                    ForEach(m.channels) { channel in
+                        Button {
+                            Task {
+                                await m.openChannel(channel)
+                                showConversation = true
+                            }
+                        } label: {
+                            HStack(spacing: 13) {
+                                AvatarView(title: channel.title, size: 52)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(channel.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(silver)
+                                    Text("@\(channel.username ?? "channel") · \(channel.subscribers) подписчиков").font(.system(size: 11)).foregroundStyle(muted).lineLimit(1)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(muted.opacity(0.6))
+                            }.padding(.horizontal, 13).padding(.vertical, 12)
+                        }.buttonStyle(.plain)
+                        Rectangle().fill(.white.opacity(0.045)).frame(height: 1).padding(.leading, 78)
+                    }
+                }
+            }.padding(.horizontal, 15).padding(.bottom, 18)
+        }
+    }
+
+    private var bottomDock: some View {
+        HStack(spacing: 0) {
+            dockItem("Чаты", icon: "bubble.left.and.bubble.right", action: { section = "Чаты" })
+            dockItem("Группы", icon: "person.2", action: { section = "Группы" })
+            dockItem("Каналы", icon: "dot.radiowaves.left.and.right", action: { section = "Каналы" })
+            dockItem("Создать", icon: "plus", action: { showNew = true })
+        }
+        .padding(.top, 10).padding(.bottom, 5)
+        .background(.ultraThinMaterial)
+        .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.075)).frame(height: 1) }
+    }
+
+    private func dockItem(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 17, weight: .medium))
+                Text(title).font(.system(size: 9, weight: .semibold))
+            }
+            .foregroundStyle((section == title || (title == "Создать" && showNew)) ? silver : muted)
+            .frame(maxWidth: .infinity).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
+    private var profileSheet: some View {
+        NavigationStack {
+            ZStack {
+                Color(red: 0.018, green: 0.02, blue: 0.027).ignoresSafeArea()
+                VStack(spacing: 16) {
+                    AvatarView(title: m.displayName.isEmpty ? m.username : m.displayName, size: 82)
+                    Text(m.displayName.isEmpty ? "@\(m.username)" : m.displayName).font(.system(size: 21, weight: .semibold))
+                    Text("@\(m.username)").font(.system(size: 13)).foregroundStyle(muted)
+                    Button(role: .destructive) { showProfile = false; m.logout() } label: {
+                        Label("Выйти из аккаунта", systemImage: "rectangle.portrait.and.arrow.right")
+                            .frame(maxWidth: .infinity).padding(.vertical, 14)
+                    }.buttonStyle(.bordered).tint(.red).padding(.top, 12)
+                }.padding(28)
+            }.toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Готово") { showProfile = false }.foregroundStyle(silver) } }
+        }.presentationDetents([.medium])
+    }
+
+    private func emptyState(title: String, subtitle: String) -> some View {
+        VStack(spacing: 10) {
+            Image(systemName: "bubble.left.and.bubble.right").font(.system(size: 31, weight: .ultraLight)).foregroundStyle(.white.opacity(0.45)).padding(.bottom, 5)
+            Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(silver)
+            Text(subtitle).font(.system(size: 12)).foregroundStyle(muted).multilineTextAlignment(.center)
+        }.frame(maxWidth: .infinity).padding(.top, 80).padding(.horizontal, 30)
     }
 }
 
