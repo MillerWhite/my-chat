@@ -1,32 +1,60 @@
-# nifort Messenger
+# nifort. — Native Messenger
 
-Private, self-hostable real-time messenger. Dark responsive interface, account registration/login, private one-to-one chats, persistent SQLite messages, voice notes and live updates.
+Nifort is being rebuilt as two standalone clients with one shared internet backend:
+- **iOS:** SwiftUI application (no browser wrapper).
+- **Windows:** native WPF desktop application.
+- **Backend:** Node.js API, SQLite persistence, authenticated sessions and messaging.
 
-## Run on your PC (Windows 10/11)
+The old browser UI is no longer served. Both native clients connect to the same HTTPS API.
 
-1. Install Node.js 20 LTS from https://nodejs.org/.
-2. Download this repository or clone it: `git clone https://github.com/MillerWhite/my-chat.git`.
-3. Open PowerShell in the project folder and run `npm install`.
-4. Set a private JWT secret: `$env:JWT_SECRET = [guid]::NewGuid().ToString() + [guid]::NewGuid().ToString()`.
-5. Start: `npm start`.
-6. On the PC open `http://localhost:3000`.
-7. On your iPhone, connected to the same Wi-Fi, open `http://PC-LAN-IP:3000` (find the IPv4 address with `ipconfig`). Allow microphone access for voice messages. For iPhone microphone access, browsers generally require HTTPS or localhost; use the hosted HTTPS deployment for reliable voice recording.
+## Backend (development)
 
-## Deploy
+Requirements: Node.js 20+.
 
-The app listens on `0.0.0.0` and uses `PORT`. Set `JWT_SECRET` to a random 32+ character secret and set `DATA_DIR` to persistent storage. The `.data` directory contains the SQLite database and uploaded audio; back it up. Do not deploy on an ephemeral filesystem if you need messages and voice notes to survive restarts.
+```powershell
+npm install
+$env:JWT_SECRET = [guid]::NewGuid().ToString() + [guid]::NewGuid().ToString()
+$env:NODE_ENV = "development"
+npm start
+```
 
-## API
+The development server listens on port 3000. OTP codes are printed to the server console and returned as a development-only debug field. Never run with `NODE_ENV=development` on a public server.
 
-- `POST /api/register` — create account (`username`, `displayName`, `password`)
-- `POST /api/login` — authenticate
-- `GET /api/me` — current account
-- `GET /api/users/search?q=...` — find users
-- `POST /api/conversations` — create or reuse a direct conversation
-- `GET /api/conversations` — conversation list
-- `GET /api/conversations/:id/messages` — message history
-- `POST /api/upload` — upload audio/image (12 MB max)
+## Phone registration
 
-## Important
+Phone numbers use international E.164 format. In development, the one-time code is logged locally. In production, configure Twilio credentials:
+- `TWILIO_ACCOUNT_SID`
+- `TWILIO_AUTH_TOKEN`
+- `TWILIO_FROM_NUMBER`
 
-This is an initial functional beta, not a production security audit. It does not yet include end-to-end encryption, password reset, push notifications, group chats, or abuse reporting. Run behind HTTPS in public deployments. Free hosting tiers may sleep, cap storage/bandwidth, or delete ephemeral data; truly unlimited free cloud messaging cannot be guaranteed. Self-hosting on your PC keeps the service under your control, but it is available to other devices only while the PC and server are running.
+Set `NODE_ENV=production` and a random `JWT_SECRET` of at least 32 characters. Production mode deliberately refuses to expose OTP codes when SMS credentials are missing. SMS delivery is provided by an external carrier and may incur charges.
+
+## Windows app
+
+Install the .NET 8 SDK. Set the API URL in `windows/Nifort/MainWindow.xaml.cs` (constant `Api`) to your deployed HTTPS backend, then run:
+
+```powershell
+dotnet build windows/Nifort/Nifort.csproj -c Release
+dotnet run --project windows/Nifort/Nifort.csproj
+```
+
+## iPhone app
+
+Install Xcode on a Mac. Set the API URL in `ios/Nifort/NifortApp.swift` (constant `base`) to the same deployed HTTPS backend.
+
+```bash
+brew install xcodegen
+cd ios
+xcodegen generate
+open Nifort.xcodeproj
+```
+
+Select your iPhone, set your Apple Developer signing team in Xcode, then build and install. The CI workflow also compiles the iOS Simulator target.
+
+## Current implementation scope
+
+The native clients currently include phone-code sign-in, account creation, direct conversation list, user lookup, text messaging and message history. The backend retains voice upload support, but native voice recording/playback, push notifications, groups, end-to-end encryption, attachments UI and read receipts are not yet implemented. Those require separate client and server work.
+
+## Hosting and availability
+
+The backend must be deployed to a persistent HTTPS host for iPhone and Windows to communicate over the internet at all times. A server running on your PC is reachable only while that PC is powered on and connected. Free hosting plans may sleep, cap traffic/storage, or remove persistent data; unlimited free online hosting cannot be guaranteed. Keep the SQLite database and uploads on persistent storage and back them up.
