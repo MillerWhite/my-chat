@@ -14,6 +14,7 @@ struct NifortApp: App {
     @Published var username = ""
     @Published var password = ""
     @Published var displayName = ""
+    @Published var nodeAddress = UserDefaults.standard.string(forKey: "nifort_node_url") ?? ""
     @Published var isRegistering = true
     @Published var token: String? = Keychain.load("token")
     @Published var conversations: [Conversation] = []
@@ -29,10 +30,13 @@ struct NifortApp: App {
     private var recorder: AVAudioRecorder?
     private var recordStarted: Date?
     private var player: AVPlayer?
-    private let base = URL(string: "https://YOUR-MESSENGER-SERVER.example")!
+    private var base: URL { URL(string: (nodeAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "http://127.0.0.1:3000/" : (nodeAddress.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("/") ? nodeAddress.trimmingCharacters(in: .whitespacesAndNewlines) : nodeAddress.trimmingCharacters(in: .whitespacesAndNewlines) + "/")))! }
 
     func authenticate() async {
         do {
+            let address = nodeAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !address.isEmpty, let node = URL(string: address), ["http", "https"].contains(node.scheme ?? ""), node.host != nil else { throw APIError.message("Укажите адрес узла nifort.") }
+            UserDefaults.standard.set(address, forKey: "nifort_node_url")
             let path = isRegistering ? "/api/register" : "/api/login"
             var payload = ["username": username.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), "password": password]
             if isRegistering { payload["displayName"] = displayName }
@@ -184,6 +188,7 @@ struct AuthView: View {
             Text("nifort.").font(.system(size: 42, weight: .black, design: .rounded)).foregroundStyle(.white)
             Text("Твоя связь без границ").font(.title2.bold())
             Text("Единый аккаунт для личных чатов, групп и каналов").foregroundStyle(.white.opacity(0.55))
+            TextField("Адрес узла (например https://...)", text: $m.nodeAddress).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).fieldStyle()
             HStack(spacing: 0) {
                 authTab("Создать аккаунт", selected: m.isRegistering) { m.isRegistering = true }
                 authTab("Войти", selected: !m.isRegistering) { m.isRegistering = false }
