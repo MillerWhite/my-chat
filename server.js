@@ -149,6 +149,7 @@ async function deliverFederated(nodeUrl,payload) {
  catch {
   db.prepare('INSERT INTO federation_outbox(id,node_url,pathname,payload,created_at) VALUES(?,?,?,?,?)').run(uid(),nodeUrl,pathname,JSON.stringify(payload),now());
   return false;
+ }
 }
 const tokenFor = user => jwt.sign({ sub: user.id }, SECRET, { expiresIn: '30d', issuer: 'nifort-messenger' });
 function auth(req,res,next) {
