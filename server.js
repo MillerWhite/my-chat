@@ -37,7 +37,10 @@ CREATE INDEX IF NOT EXISTS channel_messages_time ON channel_messages(channel_id,
 CREATE TABLE IF NOT EXISTS network_peers(url TEXT PRIMARY KEY, node_id TEXT, last_seen TEXT, status TEXT NOT NULL DEFAULT 'unknown');
 `);
 if (!db.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'phone')) db.exec('ALTER TABLE users ADD COLUMN phone TEXT');
-db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_phone_unique ON users(phone) WHERE phone IS NOT NULL;\nCREATE TABLE IF NOT EXISTS phone_codes(phone TEXT PRIMARY KEY, code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);');
+if (!db.prepare('PRAGMA table_info(conversations)').all().some(c => c.name === 'kind')) db.exec("ALTER TABLE conversations ADD COLUMN kind TEXT NOT NULL DEFAULT 'direct'");
+if (!db.prepare('PRAGMA table_info(conversations)').all().some(c => c.name === 'title')) db.exec('ALTER TABLE conversations ADD COLUMN title TEXT');
+if (!db.prepare('PRAGMA table_info(conversations)').all().some(c => c.name === 'owner_id')) db.exec('ALTER TABLE conversations ADD COLUMN owner_id TEXT');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_phone_unique ON users(phone) WHERE phone IS NOT NULL; DROP TABLE IF EXISTS phone_codes;');
 const app = express();
 app.disable('x-powered-by');
 app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false }));
