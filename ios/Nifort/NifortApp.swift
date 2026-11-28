@@ -33,7 +33,7 @@ struct NifortApp: App {
     func verifyCode() async {
         do {
             let result: AuthResponse = try await request("/api/auth/verify-code", body: ["phone": phone, "code": code, "displayName": displayName])
-            token = result.token; UserDefaults.standard.set(result.token, forKey: "token")
+            token = result.token; UserDefaults.standard.set(result.token, forKey: "token"); UserDefaults.standard.set(result.user.id, forKey: "user_id")
             error = nil; await refresh()
         } catch { self.error = error.localizedDescription }
     }
@@ -74,7 +74,7 @@ struct NifortApp: App {
         if let body { req.httpBody = try JSONSerialization.data(withJSONObject: body); req.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         let (data, response) = try await URLSession.shared.data(for: req)
-        guard (response as? HTTPURLResponse)?.statusCode ?? 500 < 300 else {
+        guard ((response as? HTTPURLResponse)?.statusCode ?? 500) < 300 else {
             let payload = try? JSONDecoder().decode(ErrorResponse.self, from: data)
             throw APIError.message(payload?.error ?? "Ошибка соединения")
         }
