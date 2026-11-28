@@ -215,7 +215,7 @@ struct ConversationView: View {
             ScrollView {
                 LazyVStack(spacing: 10) {
                     ForEach(m.messages) { msg in
-                        HStack { if msg.senderId == m.currentUserId { Spacer() }; Group { if msg.type == "voice" { Button { m.play(msg) } label: { Label("Голосовое · \(Int(msg.duration ?? 0)) сек", systemImage: "waveform") }.foregroundStyle(.white) } else { Text(msg.body ?? "").foregroundStyle(.white) } }.padding(13).background(msg.senderId == m.currentUserId ? Color.mint.opacity(0.2) : Color.white.opacity(0.08)).clipShape(RoundedRectangle(cornerRadius: 18)); if msg.senderId != m.currentUserId { Spacer() } }
+                        HStack { if msg.senderId == m.currentUserId { Spacer() }; Group { if msg.type == "voice" { Button { m.play(msg) } label: { HStack(spacing: 10) { Image(systemName: "play.fill"); AnimatedWaveform(); Text("\(Int(msg.duration ?? 0))с").font(.caption.monospacedDigit()) }.foregroundStyle(.white) } } else { Text(msg.body ?? "").foregroundStyle(.white) } }.padding(13).background(msg.senderId == m.currentUserId ? Color.mint.opacity(0.2) : Color.white.opacity(0.08)).clipShape(RoundedRectangle(cornerRadius: 18)); if msg.senderId != m.currentUserId { Spacer() } }
                     }
                 }.padding()
             }
@@ -228,6 +228,18 @@ struct NewChatView: View {
     @Environment(\.dismiss) var dismiss
     @State private var username = ""
     var body: some View { NavigationStack { Form { TextField("Логин пользователя", text: $username); Button("Начать диалог") { Task { await m.startChat(username: username); dismiss() } } }.navigationTitle("Новый диалог").toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Готово") { dismiss() } } } }.preferredColorScheme(.dark) }
+}
+struct AnimatedWaveform: View {
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 0.09, paused: false)) { timeline in
+            HStack(alignment: .center, spacing: 2) {
+                ForEach(0..<22, id: \.self) { index in
+                    Capsule().fill(Color.mint.opacity(0.9))
+                        .frame(width: 3, height: CGFloat(4 + abs(sin(timeline.date.timeIntervalSinceReferenceDate * 3.2 + Double(index) * 0.72)) * 17))
+                }
+            }.frame(height: 22)
+        }
+    }
 }
 struct GlowButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label.padding(16).background(LinearGradient(colors: [.mint, Color(red: 0.55, green: 0.95, blue: 0.65)], startPoint: .leading, endPoint: .trailing)).foregroundStyle(.black).fontWeight(.bold).clipShape(RoundedRectangle(cornerRadius: 16)).scaleEffect(configuration.isPressed ? 0.98 : 1).shadow(color: .mint.opacity(0.2), radius: 18) }
