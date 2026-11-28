@@ -16,7 +16,7 @@ using System.Text;
 namespace Nifort;
 public partial class MainWindow : Window {
     private static readonly HttpClient Http = new();
-    private const string Api = "https://YOUR-MESSENGER-SERVER.example";
+    private static string Api => (Environment.GetEnvironmentVariable("NIFORT_NODE_URL") ?? "http://127.0.0.1:3000").TrimEnd('/');
     private string? token;
     private Conversation? active;
     private readonly ObservableCollection<Conversation> chats = new();
