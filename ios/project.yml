@@ -8,7 +8,7 @@ targets:
     type: application
     platform: iOS
     sources:
-      - path: Nifort
+      - Nifort
     info:
       properties:
         NSLocalNetworkUsageDescription: "Nifort connects to the network node you choose to deliver chats and messages."
