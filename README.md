@@ -55,6 +55,10 @@ Select your iPhone, set your Apple Developer signing team in Xcode, then build a
 
 The native clients currently include phone-code sign-in, account creation, direct conversation list, user lookup, text messaging, message history, voice recording, audio upload and playback. iOS stores the session in Keychain; Windows protects it with DPAPI. Push notifications, groups, end-to-end encryption, image/file attachments UI and read receipts are not yet implemented.
 
+## Deploy the backend on Bothost
+
+Create a separate Node.js service from this repository (select the Node.js runtime, not the custom Dockerfile mode). Set the start command to `npm start`, internal port to `3000`, and persistent data path to `/app/data`. Configure `NODE_ENV=production`, `DATA_DIR=/app/data`, a random `JWT_SECRET` (32+ characters), and the Twilio variables above. Enable the HTTPS domain. After the host provides the API domain, put that exact `https://...` URL into the `base` constant in `ios/Nifort/NifortApp.swift` and the `Api` constant in `windows/Nifort/MainWindow.xaml.cs`, then rebuild both clients.
+
 ## Run the backend with Docker
 
 Copy `.env.example` to `.env`, set a long random `JWT_SECRET`, add Twilio credentials for production SMS, then run `docker compose up -d --build`. The SQLite database and uploaded voice notes are stored in the mounted `./data` directory.
