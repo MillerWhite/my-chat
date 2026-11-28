@@ -213,10 +213,12 @@ struct AuthView: View {
 struct ChatHomeView: View {
     @EnvironmentObject var m: MessengerModel
     @State private var showNew = false
+    @State private var showGroup = false
+    @State private var showChannels = false
     var body: some View {
         NavigationSplitView {
             VStack(spacing: 0) {
-                HStack { Text("nifort.").font(.largeTitle.bold()); Spacer(); Button { showNew = true } label: { Image(systemName: "plus.circle.fill").font(.title2).foregroundStyle(.mint) } }
+                HStack { Text("nifort.").font(.largeTitle.bold()); Spacer(); Button { showGroup = true } label: { Image(systemName: "person.3.fill").foregroundStyle(.mint) }; Button { showChannels = true } label: { Image(systemName: "megaphone.fill").foregroundStyle(.mint) }; Button { showNew = true } label: { Image(systemName: "plus.circle.fill").font(.title2).foregroundStyle(.mint) } }
                     .padding()
                 List(m.conversations) { c in
                     Button { Task { await m.open(c) } } label: {
@@ -229,10 +231,34 @@ struct ChatHomeView: View {
                 Button("Выйти из аккаунта", role: .destructive) { m.logout() }.padding()
             }.background(Color.black)
             .sheet(isPresented: $showNew) { NewChatView() }
+            .sheet(isPresented: $showGroup) { GroupCreateSheet() }
+            .sheet(isPresented: $showChannels) { ChannelDirectorySheet() }
         } detail: {
-            if let c = m.selected { ConversationView(conversation: c) } else { ContentUnavailableView("Твоя связь без границ", systemImage: "bubble.left.and.bubble.right", description: Text("Выбери диалог или начни новый")) }
+            if let channel = m.selectedChannel { ChannelConversationView(channel: channel) } else if let c = m.selected { ConversationView(conversation: c) } else { ContentUnavailableView("Твоя связь без границ", systemImage: "bubble.left.and.bubble.right", description: Text("Выбери диалог или начни новый")) }
         }
     }
+}
+struct GroupCreateSheet: View {
+    @EnvironmentObject var m: MessengerModel
+    @Environment(\.dismiss) var dismiss
+    @State private var title = ""
+    @State private var description = ""
+    var body: some View { NavigationStack { Form { TextField("Название группы", text: $title); TextField("Описание", text: $description); Button("Создать группу") { Task { await m.createGroup(title: title, description: description); dismiss() } } }.navigationTitle("Новая группа") }.preferredColorScheme(.dark) }
+}
+struct ChannelDirectorySheet: View {
+    @EnvironmentObject var m: MessengerModel
+    @Environment(\.dismiss) var dismiss
+    @State private var query = ""
+    @State private var title = ""
+    @State private var username = ""
+    @State private var description = ""
+    var body: some View { NavigationStack { List { Section("Поиск каналов") { TextField("Название или @username", text: $query).onChange(of: query) { _, value in Task { await m.searchChannels(value) } }; ForEach(m.channels) { channel in Button { Task { await m.joinChannel(channel); dismiss() } } label: { VStack(alignment: .leading) { Text(channel.title); Text("@\(channel.username ?? "") · \(channel.subscribers) подписчиков").font(.caption).foregroundStyle(.secondary) } } } }; Section("Создать канал") { TextField("Название", text: $title); TextField("Username", text: $username); TextField("Описание", text: $description); Button("Создать") { Task { await m.createChannel(title: title, username: username, description: description); dismiss() } } } }.navigationTitle("Каналы") }.preferredColorScheme(.dark) }
+}
+struct ChannelConversationView: View {
+    @EnvironmentObject var m: MessengerModel
+    let channel: Channel
+    @State private var draft = ""
+    var body: some View { VStack(spacing: 0) { Text(channel.title).font(.title2.bold()).frame(maxWidth: .infinity, alignment: .leading).padding(); ScrollView { LazyVStack(alignment: .leading, spacing: 12) { ForEach(m.channelMessages) { item in VStack(alignment: .leading, spacing: 5) { Text(item.sender.displayName).font(.caption.bold()).foregroundStyle(.mint); Text(item.body).foregroundStyle(.white) }.frame(maxWidth: .infinity, alignment: .leading).padding(14).background(.white.opacity(0.06)).clipShape(RoundedRectangle(cornerRadius: 16)) } }.padding() }; HStack { TextField("Публикация канала…", text: $draft).fieldStyle(); Button { let value=draft; draft=""; Task { await m.publishChannelMessage(value) } } label: { Image(systemName: "arrow.up").frame(width: 44,height: 44).background(.mint).foregroundStyle(.black).clipShape(Circle()) } }.padding() }.background(Color(red: 0.04, green: 0.05, blue: 0.06)) }
 }
 struct ConversationView: View {
     @EnvironmentObject var m: MessengerModel
