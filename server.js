@@ -38,14 +38,13 @@ CREATE TABLE IF NOT EXISTS network_peers(url TEXT PRIMARY KEY, node_id TEXT, las
 CREATE TABLE IF NOT EXISTS remote_accounts(node_url TEXT NOT NULL, remote_id TEXT NOT NULL, username TEXT NOT NULL, display_name TEXT NOT NULL, shadow_user_id TEXT NOT NULL UNIQUE REFERENCES users(id), PRIMARY KEY(node_url,remote_id));
 CREATE TABLE IF NOT EXISTS federation_outbox(id TEXT PRIMARY KEY, node_url TEXT NOT NULL, pathname TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0);
 `);
-if (!db.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'phone')) db.exec('ALTER TABLE users ADD COLUMN phone TEXT');
 if (!db.prepare('PRAGMA table_info(conversations)').all().some(c => c.name === 'kind')) db.exec("ALTER TABLE conversations ADD COLUMN kind TEXT NOT NULL DEFAULT 'direct'");
 if (!db.prepare('PRAGMA table_info(conversations)').all().some(c => c.name === 'title')) db.exec('ALTER TABLE conversations ADD COLUMN title TEXT');
 if (!db.prepare('PRAGMA table_info(conversations)').all().some(c => c.name === 'owner_id')) db.exec('ALTER TABLE conversations ADD COLUMN owner_id TEXT');
 if (!db.prepare('PRAGMA table_info(conversations)').all().some(c => c.name === 'remote_node_url')) db.exec('ALTER TABLE conversations ADD COLUMN remote_node_url TEXT');
 if (!db.prepare('PRAGMA table_info(conversations)').all().some(c => c.name === 'remote_peer_id')) db.exec('ALTER TABLE conversations ADD COLUMN remote_peer_id TEXT');
 if (!db.prepare('PRAGMA table_info(conversations)').all().some(c => c.name === 'remote_conversation_id')) db.exec('ALTER TABLE conversations ADD COLUMN remote_conversation_id TEXT');
-db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_phone_unique ON users(phone) WHERE phone IS NOT NULL; DROP TABLE IF EXISTS phone_codes;');
+db.exec('DROP TABLE IF EXISTS phone_codes;');
 const app = express();
 app.disable('x-powered-by');
 app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false }));
@@ -156,12 +155,12 @@ function auth(req,res,next) {
   try {
     const raw = (req.headers.authorization || '').replace(/^Bearer\s+/i,'');
     const payload = jwt.verify(raw, SECRET, { issuer:'nifort-messenger' });
-    req.user = db.prepare('SELECT id,username,display_name,avatar,created_at,phone FROM users WHERE id=?').get(payload.sub);
+    req.user = db.prepare('SELECT id,username,display_name,avatar,created_at FROM users WHERE id=?').get(payload.sub);
     if (!req.user) return res.status(401).json({error:'Аккаунт не найден'});
     next();
   } catch { return res.status(401).json({error:'Войдите в аккаунт'}); }
 }
-const safeUser = u => ({id:u.id,username:u.username,displayName:u.display_name,avatar:u.avatar,phone:u.phone||null});
+const safeUser = u => ({id:u.id,username:u.username,displayName:u.display_name,avatar:u.avatar});
 app.post('/api/register', rateLimit({windowMs:15*60_000,limit:8}), (req,res)=>{
   const username = String(req.body.username||'').trim().toLowerCase();
   const displayName = String(req.body.displayName||'').trim();
