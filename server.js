@@ -23,6 +23,8 @@ if (!SECRET || SECRET.length < 32) throw new Error('Set JWT_SECRET to a random s
 const db = new Database(path.join(DATA, 'messenger.sqlite'));
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
+if (!db.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'phone')) db.exec('ALTER TABLE users ADD COLUMN phone TEXT');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_phone_unique ON users(phone) WHERE phone IS NOT NULL;\nCREATE TABLE IF NOT EXISTS phone_codes(phone TEXT PRIMARY KEY, code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);');
 db.exec(\`
 CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL COLLATE NOCASE, display_name TEXT NOT NULL, password_hash TEXT NOT NULL, avatar TEXT, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS conversations(id TEXT PRIMARY KEY, created_at TEXT NOT NULL);
@@ -37,22 +39,59 @@ app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false 
 app.use(compression());
 app.use(express.json({ limit: '32kb' }));
 app.use('/api/', rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false }));
-app.use(express.static(path.join(ROOT, 'public')));
+// Native clients only. The HTTP server exposes API endpoints, not a browser messenger.
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: false }, maxHttpBufferSize: 1e6 });
 const uid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
 const tokenFor = user => jwt.sign({ sub: user.id }, SECRET, { expiresIn: '30d', issuer: 'nifort-messenger' });
+async function sendPhoneCode(phone, code) {
+  const { TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER } = process.env;
+  if (!TWILIO_ACCOUNT_SID || !TWILIO_AUTH_TOKEN || !TWILIO_FROM_NUMBER) {
+    if (process.env.NODE_ENV === 'production') throw new Error('SMS provider is not configured');
+    console.log(`[DEV OTP] ${phone}: ${code}`); return;
+  }
+  const body = new URLSearchParams({To:phone,From:TWILIO_FROM_NUMBER,Body:`Ваш код nifort: ${code}. Никому его не сообщайте.`});
+  const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_ACCOUNT_SID}/Messages.json`, {method:'POST',headers:{Authorization:'Basic '+Buffer.from(TWILIO_ACCOUNT_SID+':'+TWILIO_AUTH_TOKEN).toString('base64'),'Content-Type':'application/x-www-form-urlencoded'},body});
+  if (!response.ok) throw new Error('Не удалось отправить SMS');
+}
+app.post('/api/auth/request-code', rateLimit({windowMs:15*60_000,limit:4}), async (req,res)=>{
+  const phone=String(req.body.phone||'').replace(/[\\s()-]/g,'');
+  if (!/^\\+[1-9]\\d{7,14}$/.test(phone)) return res.status(400).json({error:'Введите номер в международном формате, например +79991234567'});
+  const code=String(crypto.randomInt(100000,1000000));
+  try {
+    await sendPhoneCode(phone,code);
+    db.prepare('INSERT INTO phone_codes(phone,code_hash,expires_at,attempts,created_at) VALUES(?,?,?,?,?) ON CONFLICT(phone) DO UPDATE SET code_hash=excluded.code_hash,expires_at=excluded.expires_at,attempts=0,created_at=excluded.created_at').run(phone,crypto.createHash('sha256').update(code).digest('hex'),Date.now()+5*60_000,0,Date.now());
+    res.json({ok:true,expiresIn:300,...(process.env.NODE_ENV==='production'?{}:{debugCode:code})});
+  } catch(e) { res.status(503).json({error:e.message||'Сервис SMS временно недоступен'}); }
+});
+app.post('/api/auth/verify-code', rateLimit({windowMs:15*60_000,limit:10}), (req,res)=>{
+  const phone=String(req.body.phone||'').replace(/[\\s()-]/g,'');
+  const code=String(req.body.code||'');
+  const row=db.prepare('SELECT * FROM phone_codes WHERE phone=?').get(phone);
+  if (!row || row.expires_at<Date.now() || row.attempts>=5) return res.status(400).json({error:'Код истёк. Запросите новый'});
+  const hash=crypto.createHash('sha256').update(code).digest('hex');
+  if (!/^\\d{6}$/.test(code) || hash!==row.code_hash) { db.prepare('UPDATE phone_codes SET attempts=attempts+1 WHERE phone=?').run(phone); return res.status(400).json({error:'Неверный код'}); }
+  db.prepare('DELETE FROM phone_codes WHERE phone=?').run(phone);
+  let user=db.prepare('SELECT id,username,display_name,avatar,created_at,phone FROM users WHERE phone=?').get(phone);
+  if (!user) {
+    const username='p'+phone.replace(/\\D/g,'').slice(-18);
+    const created={id:uid(),username,display_name:String(req.body.displayName||'Пользователь').trim().slice(0,32)||'Пользователь',password_hash:bcrypt.hashSync(crypto.randomBytes(32).toString('hex'),12),created_at:now(),phone};
+    db.prepare('INSERT INTO users(id,username,display_name,password_hash,created_at,phone) VALUES(@id,@username,@display_name,@password_hash,@created_at,@phone)').run(created);
+    user={id:created.id,username,display_name:created.display_name,avatar:null,created_at:created.created_at,phone};
+  }
+  res.json({token:tokenFor(user),user:safeUser(user)});
+});
 function auth(req,res,next) {
   try {
     const raw = (req.headers.authorization || '').replace(/^Bearer\s+/i,'');
     const payload = jwt.verify(raw, SECRET, { issuer:'nifort-messenger' });
-    req.user = db.prepare('SELECT id,username,display_name,avatar,created_at FROM users WHERE id=?').get(payload.sub);
+    req.user = db.prepare('SELECT id,username,display_name,avatar,created_at,phone FROM users WHERE id=?').get(payload.sub);
     if (!req.user) return res.status(401).json({error:'Аккаунт не найден'});
     next();
   } catch { return res.status(401).json({error:'Войдите в аккаунт'}); }
 }
-const safeUser = u => ({id:u.id,username:u.username,displayName:u.display_name,avatar:u.avatar});
+const safeUser = u => ({id:u.id,username:u.username,displayName:u.display_name,avatar:u.avatar,phone:u.phone||null});
 app.post('/api/register', rateLimit({windowMs:15*60_000,limit:8}), (req,res)=>{
   const username = String(req.body.username||'').trim().toLowerCase();
   const displayName = String(req.body.displayName||'').trim();
@@ -135,6 +174,6 @@ io.on('connection',socket=>{
  });
  socket.on('typing',data=>{if(data&&isMember(data.conversationId,socket.user.id))socket.to('conversation:'+data.conversationId).emit('typing',{conversationId:data.conversationId,userId:socket.user.id});});
 });
-app.get('*',(req,res)=>res.sendFile(path.join(ROOT,'public','index.html')));
+app.get('/',(req,res)=>res.status(200).type('text').send('nifort Messenger API'));
 server.listen(PORT,HOST,()=>console.log('Nifort Messenger listening on http://'+HOST+':'+PORT));
 process.on('SIGINT',()=>{db.close();server.close(()=>process.exit(0));});
