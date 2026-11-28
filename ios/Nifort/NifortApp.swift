@@ -6,7 +6,7 @@ import Security
 struct NifortApp: App {
     @StateObject private var model = MessengerModel()
     var body: some Scene {
-        WindowGroup { RootView().environmentObject(model).preferredColorScheme(.dark) }
+        WindowGroup { RootView().environmentObject(model).preferredColorScheme(.dark).frame(maxWidth: .infinity, maxHeight: .infinity) }
     }
 }
 
@@ -392,6 +392,8 @@ struct AuthView: View {
                 .frame(maxWidth: .infinity)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(red: 0.018, green: 0.02, blue: 0.027).ignoresSafeArea())
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .preferredColorScheme(.dark)
     }
