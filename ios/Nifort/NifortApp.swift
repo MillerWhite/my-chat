@@ -25,7 +25,6 @@ struct NifortApp: App {
     @Published var selected: Conversation?
     @Published var draft = ""
     @Published var error: String?
-    @Published var waitingForCode = false
     @Published var isRecording = false
     private var recorder: AVAudioRecorder?
     private var recordStarted: Date?
@@ -102,7 +101,7 @@ struct NifortApp: App {
         player = AVPlayer(url: url)
         player?.play()
     }
-    func logout() { token = nil; selected = nil; messages = []; conversations = []; Keychain.delete("token"); UserDefaults.standard.removeObject(forKey: "user_id") }
+    func logout() { token = nil; selected = nil; selectedChannel = nil; messages = []; conversations = []; channels = []; channelMessages = []; Keychain.delete("token"); UserDefaults.standard.removeObject(forKey: "user_id") }
     func refresh() async {
         guard token != nil else { return }
         do {
@@ -114,7 +113,7 @@ struct NifortApp: App {
             if let selectedChannel { await openChannel(selectedChannel) }
         } catch { self.error = error.localizedDescription }
     }
-    func open(_ item: Conversation) async { selected = item; await loadMessages(for: item) }
+    func open(_ item: Conversation) async { selectedChannel = nil; selected = item; await loadMessages(for: item) }
     func loadMessages(for item: Conversation) async {
         do { let result: MessagesResponse = try await request("/api/conversations/\(item.id)/messages"); messages = result.messages }
         catch { self.error = error.localizedDescription }
