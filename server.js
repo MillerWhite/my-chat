@@ -140,10 +140,24 @@ app.get('/api/conversations',auth,(req,res)=>{
  res.json({conversations:rows.map(r=>({id:r.id,createdAt:r.created_at,peer:{id:r.other_id,username:r.username,displayName:r.display_name,avatar:r.avatar},lastMessage:r.message_id?{type:r.type,body:r.body,fileUrl:r.file_url,createdAt:r.message_time,senderId:r.sender_id}:null}))});
 });
 function isMember(conversationId,userId){return !!db.prepare('SELECT 1 FROM members WHERE conversation_id=? AND user_id=?').get(conversationId,userId);}
+app.post('/api/messages',auth,(req,res)=>{
+ const conversationId=String(req.body.conversationId||'');
+ if(!isMember(conversationId,req.user.id)) return res.status(403).json({error:'Нет доступа к диалогу'});
+ const type=req.body.type==='voice'?'voice':'text';
+ const body=type==='text'?String(req.body.body||'').trim().slice(0,4000):null;
+ const fileUrl=type==='voice'&&typeof req.body.fileUrl==='string'&&req.body.fileUrl.startsWith('/media/')?req.body.fileUrl:null;
+ if((type==='text'&&!body)||(type==='voice'&&!fileUrl)) return res.status(400).json({error:'Пустое сообщение'});
+ const m={id:uid(),conversation_id:conversationId,sender_id:req.user.id,type,body,file_url:fileUrl,duration:Math.min(600,Math.max(0,Number(req.body.duration)||0)),created_at:now()};
+ db.prepare('INSERT INTO messages(id,conversation_id,sender_id,type,body,file_url,duration,created_at) VALUES(@id,@conversation_id,@sender_id,@type,@body,@file_url,@duration,@created_at)').run(m);
+ const out=formatMessage({...m,username:req.user.username,display_name:req.user.display_name});
+ io.to('conversation:'+conversationId).emit('message:new',out);
+ db.prepare('SELECT user_id FROM members WHERE conversation_id=? AND user_id<>?').all(conversationId,req.user.id).forEach(p=>io.to('user:'+p.user_id).emit('conversation:update',{conversationId,message:out}));
+ res.status(201).json({message:out});
+});
 app.get('/api/conversations/:id/messages',auth,(req,res)=>{
  if(!isMember(req.params.id,req.user.id)) return res.status(403).json({error:'Нет доступа'});
  const before=String(req.query.before||'9999-12-31T23:59:59.999Z');
- const messages=db.prepare(\`SELECT m.id,m.sender_id,m.type,m.body,m.file_url,m.duration,m.created_at,u.username,u.display_name FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? AND m.created_at<? ORDER BY m.created_at DESC LIMIT 60\`).all(req.params.id,before).reverse();
+ const messages=db.prepare(\`SELECT m.id,m.conversation_id,m.sender_id,m.type,m.body,m.file_url,m.duration,m.created_at,u.username,u.display_name FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? AND m.created_at<? ORDER BY m.created_at DESC LIMIT 60\`).all(req.params.id,before).reverse();
  res.json({messages:messages.map(formatMessage)});
 });
 function formatMessage(m){return {id:m.id,conversationId:m.conversation_id,senderId:m.sender_id,type:m.type,body:m.body,fileUrl:m.file_url,duration:m.duration,createdAt:m.created_at,sender:{username:m.username,displayName:m.display_name}};}
