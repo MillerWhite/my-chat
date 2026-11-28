@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import Security
 
 @main
@@ -342,7 +343,13 @@ struct MainView: View {
             SearchView().tabItem { Label("Поиск", systemImage: "magnifyingglass") }.tag(1)
             CreateListingView().tabItem { Label("Разместить", systemImage: "plus.circle") }.tag(2)
             AccountView().tabItem { Label("Профиль", systemImage: "person.crop.circle") }.tag(3)
-        }.task { await model.loadListings() }
+        }.task {
+            await model.loadListings()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(20))
+                if !Task.isCancelled { await model.loadListings() }
+            }
+        }
     }
 }
 
