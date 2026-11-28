@@ -56,7 +56,7 @@ app.use('/api/', rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true
 app.get('/health',(req,res)=>res.json({ok:true,service:'nifort-api'}));
 app.get('/federation/v1/hello',(req,res)=>res.json({protocol:'nifort-federation/1',nodeId:NODE_ID,nodeUrl:NODE_URL||null}));
 app.post('/federation/v1/messages',requireFederation,(req,res)=>{
- const fromNode=String(req.body.fromNodeUrl||'').replace(/\\/$/,'');
+ const fromNode=String(req.body.fromNodeUrl||'').replace(/\/$/,'');
  const fromUser=req.body.fromUser||{}, message=req.body.message||{};
  const toUserId=String(req.body.toUserId||''), conversationId=String(req.body.conversationId||'');
  if(!PEER_URLS.includes(fromNode)||!fromUser.id||!fromUser.username||!toUserId||!conversationId) return res.status(403).json({error:'Unknown federation peer or invalid envelope'});
