@@ -272,12 +272,12 @@ app.post('/api/channels',auth,(req,res)=>{
   db.prepare('INSERT INTO channels(id,username,title,description,owner_id,is_public,created_at) VALUES(?,?,?,?,?,?,?)').run(id,username||null,title,description,req.user.id,isPublic?1:0,ts);
   db.prepare("INSERT INTO channel_members(channel_id,user_id,role,joined_at) VALUES(?,?,'owner',?)").run(id,req.user.id,ts);
  } catch(e) { if(String(e.message).includes('UNIQUE')) return res.status(409).json({error:'Ссылка канала уже занята'}); throw e; }
- res.status(201).json({id,username,title,description,isPublic,subscribers:1,createdAt:ts});
+ res.status(201).json({id,username,title,description,ownerId:req.user.id,isPublic,subscribers:1,createdAt:ts});
 });
 app.get('/api/channels',auth,(req,res)=>{
  const q=String(req.query.q||'').trim().replace(/^@/,'').slice(0,40);
  const rows=q.length>=2
-  ? db.prepare("SELECT c.id,c.username,c.title,c.description,c.is_public AS isPublic,(SELECT COUNT(*) FROM channel_members m WHERE m.channel_id=c.id) AS subscribers FROM channels c WHERE c.is_public=1 AND (c.username LIKE ? OR c.title LIKE ?) ORDER BY c.title LIMIT 40").all('%'+q+'%','%'+q+'%')
+  ? db.prepare("SELECT c.id,c.username,c.title,c.description,c.owner_id AS ownerId,c.is_public AS isPublic,(SELECT COUNT(*) FROM channel_members m WHERE m.channel_id=c.id) AS subscribers FROM channels c WHERE c.is_public=1 AND (c.username LIKE ? OR c.title LIKE ?) ORDER BY c.title LIMIT 40").all('%'+q+'%','%'+q+'%')
   : db.prepare("SELECT c.id,c.username,c.title,c.description,c.is_public,(SELECT COUNT(*) FROM channel_members m WHERE m.channel_id=c.id) AS subscribers FROM channels c JOIN channel_members m ON m.channel_id=c.id AND m.user_id=? ORDER BY c.created_at DESC").all(req.user.id);
  res.json({channels:rows});
 });
