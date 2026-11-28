@@ -1,0 +1,10 @@
+services:
+  nifort:
+    build: .
+    container_name: nifort-messenger
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./data:/data
