@@ -388,7 +388,6 @@ struct AuthView: View {
                     }.padding(.top, 28).padding(.bottom, 30)
                 }
                 .padding(.horizontal, 24)
-                .frame(minHeight: proxy.size.height, alignment: .top)
                 .frame(maxWidth: 480)
                 .frame(maxWidth: .infinity)
             }
