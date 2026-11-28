@@ -136,6 +136,11 @@ struct NifortApp: App {
         } catch { self.error = error.localizedDescription }
     }
     func createGroup(title: String, description: String) async { do { let _: Group = try await request("/api/groups", body: ["title": title, "description": description]); await refresh() } catch { self.error = error.localizedDescription } }
+    func searchChannels(_ query: String) async { do { let q=query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query; let r: ChannelsResponse=try await request("/api/channels?q="+q); channels=r.channels } catch { self.error=error.localizedDescription } }
+    func createChannel(title: String, username: String, description: String) async { do { let _: Channel=try await request("/api/channels",body:["title":title,"username":username,"description":description,"isPublic":"true"]); await refresh() } catch { self.error=error.localizedDescription } }
+    func openChannel(_ channel: Channel) async { selectedChannel=channel; do { let r: ChannelMessagesResponse=try await request("/api/channels/"+channel.id+"/messages"); channelMessages=r.messages } catch { self.error=error.localizedDescription } }
+    func joinChannel(_ channel: Channel) async { do { try await requestVoid("/api/channels/"+channel.id+"/join",body:[:]); await openChannel(channel); await refresh() } catch { self.error=error.localizedDescription } }
+    func publishChannelMessage(_ text: String) async { guard let channel=selectedChannel else{return}; do { let _: ChannelPublishResponse=try await request("/api/channels/"+channel.id+"/messages",body:["body":text]); await openChannel(channel) } catch { self.error=error.localizedDescription } }
     private func request<T: Decodable>(_ path: String, body: [String: String]? = nil) async throws -> T {
         var req = URLRequest(url: URL(string: path, relativeTo: base)!.absoluteURL)
         req.httpMethod = body == nil ? "GET" : "POST"
