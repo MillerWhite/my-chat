@@ -90,7 +90,7 @@
                     <Grid Margin="4,3,4,22">
                         <StackPanel>
                             <TextBlock Text="nifort." FontSize="32" FontWeight="Bold" Foreground="#F6F8FA"/>
-                            <TextBlock Text="YOUR PRIVATE SPACE" FontSize="9" CharacterSpacing="220" Foreground="{StaticResource Muted}" Margin="2,2,0,0"/>
+                            <TextBlock Text="YOUR PRIVATE SPACE" FontSize="9" Foreground="{StaticResource Muted}" Margin="2,2,0,0"/>
                         </StackPanel>
                         <Ellipse Width="8" Height="8" Fill="#9FE7C5" HorizontalAlignment="Right" VerticalAlignment="Center">
                             <Ellipse.Effect><DropShadowEffect Color="#9FE7C5" BlurRadius="13" ShadowDepth="0" Opacity="0.8"/></Ellipse.Effect>
@@ -102,7 +102,7 @@
                         <Button Grid.Column="0" Content="＋  Группа" Click="NewGroup_Click" Padding="10,11"/>
                         <Button Grid.Column="2" Content="◈  Канал" Click="NewChannel_Click" Padding="10,11"/>
                     </Grid>
-                    <TextBlock Text="ВАШИ ДИАЛОГИ" FontSize="10" CharacterSpacing="150" Foreground="{StaticResource Muted}" Margin="5,0,0,9"/>
+                    <TextBlock Text="ВАШИ ДИАЛОГИ" FontSize="10" Foreground="{StaticResource Muted}" Margin="5,0,0,9"/>
                 </StackPanel>
                 <Button DockPanel.Dock="Bottom" Content="Выйти из аккаунта" Click="Logout_Click" Background="#171C24" Foreground="#AAB4C0" BorderBrush="#252E39" Margin="0,14,0,0"/>
                 <ListBox x:Name="ChatList" SelectionChanged="ChatList_SelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -135,7 +135,7 @@
                     <Border HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="20" Background="#192820" BorderBrush="#29473A" BorderThickness="1" Padding="11,7">
                         <StackPanel Orientation="Horizontal">
                             <Ellipse Width="6" Height="6" Fill="#9FE7C5" VerticalAlignment="Center"/>
-                            <TextBlock Text="  NIFORT NETWORK" FontSize="9" CharacterSpacing="100" Foreground="#A9E8C9"/>
+                            <TextBlock Text="  NIFORT NETWORK" FontSize="9" Foreground="#A9E8C9"/>
                         </StackPanel>
                     </Border>
                 </Grid>
@@ -170,16 +170,16 @@
                     <StackPanel>
                         <TextBlock Text="nifort." FontSize="43" FontWeight="Bold" HorizontalAlignment="Center" Foreground="#F4F7F9"/>
                         <TextBlock Text="Your conversations, reimagined." FontSize="13" Margin="0,8,0,26" HorizontalAlignment="Center" Foreground="#8793A2"/>
-                        <TextBlock Text="ВАШЕ ИМЯ" FontSize="9" CharacterSpacing="120" Foreground="#8793A2" Margin="2,0,0,6"/>
+                        <TextBlock Text="ВАШЕ ИМЯ" FontSize="9" Foreground="#8793A2" Margin="2,0,0,6"/>
                         <TextBox x:Name="NameInput" Height="45" Text="Ваше имя"/>
-                        <TextBlock Text="USERNAME" FontSize="9" CharacterSpacing="120" Foreground="#8793A2" Margin="2,15,0,6"/>
+                        <TextBlock Text="USERNAME" FontSize="9" Foreground="#8793A2" Margin="2,15,0,6"/>
                         <TextBox x:Name="UsernameInput" Height="45" ToolTip="Уникальный username"/>
-                        <TextBlock Text="ПАРОЛЬ" FontSize="9" CharacterSpacing="120" Foreground="#8793A2" Margin="2,15,0,6"/>
+                        <TextBlock Text="ПАРОЛЬ" FontSize="9" Foreground="#8793A2" Margin="2,15,0,6"/>
                         <PasswordBox x:Name="PasswordInput" Height="45" Padding="14,12" Background="#171D26" Foreground="#F3F5F8" BorderBrush="#293440" BorderThickness="1"/>
                         <Button Content="Создать аккаунт" Height="48" Margin="0,19,0,0" Background="#B8F2D2" Foreground="#07100D" BorderThickness="0" Click="Register_Click"/>
                         <Button Content="Уже есть аккаунт · Войти" Height="44" Margin="0,9,0,0" Background="#1B222C" Foreground="#C5D0DA" Click="Login_Click"/>
                         <TextBlock x:Name="AuthStatus" Foreground="#FF9D9D" TextWrapping="Wrap" Margin="0,12,0,0" TextAlignment="Center" FontSize="12"/>
-                        <TextBlock Text="NO PHONE NUMBER  ·  NO SMS" FontSize="9" CharacterSpacing="120" Foreground="#66717E" HorizontalAlignment="Center" Margin="0,16,0,0"/>
+                        <TextBlock Text="NO PHONE NUMBER  ·  NO SMS" FontSize="9" Foreground="#66717E" HorizontalAlignment="Center" Margin="0,16,0,0"/>
                     </StackPanel>
                 </Border>
             </Grid>
