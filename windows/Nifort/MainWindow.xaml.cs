@@ -67,6 +67,8 @@ public partial class MainWindow : Window {
             await RefreshAsync();
         } catch(Exception ex){MessageBox.Show(ex.Message,"nifort");}
     }
+    private async void NewGroup_Click(object sender,RoutedEventArgs e) { var title=Microsoft.VisualBasic.Interaction.InputBox("Название группы","Новая группа"); if(string.IsNullOrWhiteSpace(title))return; try { await Post<JsonElement>("/api/groups",new {title,description=""}); await RefreshAsync(); } catch(Exception ex){MessageBox.Show(ex.Message,"nifort");} }
+    private async void NewChannel_Click(object sender,RoutedEventArgs e) { var title=Microsoft.VisualBasic.Interaction.InputBox("Название канала","Новый канал"); if(string.IsNullOrWhiteSpace(title))return; var username=Microsoft.VisualBasic.Interaction.InputBox("Уникальный адрес канала (латиница)","Новый канал"); try { await Post<JsonElement>("/api/channels",new {title,username,description="",isPublic=true}); MessageBox.Show("Канал создан","nifort"); } catch(Exception ex){MessageBox.Show(ex.Message,"nifort");} }
     private static string SessionFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"Nifort","session.bin");
     private static void SaveSession(string value) {
         Directory.CreateDirectory(Path.GetDirectoryName(SessionFile)!);
