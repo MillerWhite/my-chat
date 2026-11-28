@@ -1,6 +1,6 @@
 workflows:
-  nifort-iphone-ipa:
-    name: nifort. iPhone IPA (Sideloadly)
+  outside-iphone-ipa:
+    name: OUTSIDE iPhone IPA (Sideloadly)
     max_build_duration: 60
     instance_type: mac_mini_m2
     environment:
@@ -13,34 +13,41 @@ workflows:
           include: true
           source: true
     scripts:
+      - name: Validate Supabase configuration
+        script: |
+          set -e
+          test -n "$OUTSIDE_SUPABASE_URL"
+          test -n "$OUTSIDE_SUPABASE_ANON_KEY"
       - name: Install XcodeGen
         script: |
           brew install xcodegen
-      - name: Generate native Xcode project
+      - name: Generate Xcode project
         script: |
           cd ios
           xcodegen generate
-      - name: Build unsigned iPhone application
+      - name: Build unsigned iPhone app
         script: |
+          set -e
           xcodebuild \
-            -project ios/Nifort.xcodeproj \
-            -scheme Nifort \
+            -project ios/OUTSIDE.xcodeproj \
+            -scheme OUTSIDE \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             -configuration Release \
             -derivedDataPath build \
-            NIFORT_API_BASE_URL="${NIFORT_API_BASE_URL:-}" \
+            OUTSIDE_SUPABASE_URL="$OUTSIDE_SUPABASE_URL" \
+            OUTSIDE_SUPABASE_ANON_KEY="$OUTSIDE_SUPABASE_ANON_KEY" \
             CODE_SIGNING_ALLOWED=NO
-      - name: Package unsigned IPA for Sideloadly
+      - name: Package unsigned IPA
         script: |
           set -e
-          APP_PATH="build/Build/Products/Release-iphoneos/Nifort.app"
+          APP_PATH="build/Build/Products/Release-iphoneos/OUTSIDE.app"
           test -d "$APP_PATH"
           mkdir -p ipa/Payload
-          ditto "$APP_PATH" "ipa/Payload/Nifort.app"
+          ditto "$APP_PATH" "ipa/Payload/OUTSIDE.app"
           cd ipa
-          /usr/bin/zip -qry "$CM_BUILD_DIR/Nifort-unsigned.ipa" Payload
+          /usr/bin/zip -qry "$CM_BUILD_DIR/OUTSIDE-unsigned.ipa" Payload
     artifacts:
-      - Nifort-unsigned.ipa
+      - OUTSIDE-unsigned.ipa
       - /tmp/xcodebuild_logs/*.log
-      - build/Build/Products/Release-iphoneos/Nifort.app
+      - build/Build/Products/Release-iphoneos/OUTSIDE.app

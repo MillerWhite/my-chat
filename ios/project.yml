@@ -1,19 +1,22 @@
-name: Nifort
+name: OUTSIDE
 options:
-  bundleIdPrefix: com.nifort
+  bundleIdPrefix: app.outside
   deploymentTarget:
     iOS: "17.0"
 targets:
-  Nifort:
+  OUTSIDE:
     type: application
     platform: iOS
     sources:
-      - path: Nifort
+      - path: Outside
     info:
-      path: Nifort/Info.plist
+      path: Outside/Info.plist
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.nifort.messenger
+        PRODUCT_BUNDLE_IDENTIFIER: app.outside.ios
+        PRODUCT_NAME: OUTSIDE
         SWIFT_VERSION: "5.9"
-        TARGETED_DEVICE_FAMILY: "1,2"
-        NIFORT_API_BASE_URL: ""
+        TARGETED_DEVICE_FAMILY: "1"
+        OUTSIDE_SUPABASE_URL: "$(OUTSIDE_SUPABASE_URL)"
+        OUTSIDE_SUPABASE_ANON_KEY: "$(OUTSIDE_SUPABASE_ANON_KEY)"
+        GENERATE_INFOPLIST_FILE: YES

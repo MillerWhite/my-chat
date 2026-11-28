@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleDisplayName</key><string>OUTSIDE</string>
+  <key>OUTSIDE_SUPABASE_URL</key><string>$(OUTSIDE_SUPABASE_URL)</string>
+  <key>OUTSIDE_SUPABASE_ANON_KEY</key><string>$(OUTSIDE_SUPABASE_ANON_KEY)</string>
+  <key>UIRequiresFullScreen</key><true/>
+</dict></plist>
