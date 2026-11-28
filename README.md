@@ -1,15 +1,40 @@
-# nifort. — Native Messenger
+# nifort. — Native federated messenger
 
-Nifort is being rebuilt as two standalone clients with one shared internet backend:
-- **iOS:** SwiftUI application (no browser wrapper).
-- **Windows:** native WPF desktop application.
-- **Backend:** Node.js API, SQLite persistence, authenticated sessions and messaging.
+nifort. is a native messenger project for iPhone and Windows. It is not a web chat.
 
-The old browser UI is no longer served. Both native clients connect to the same HTTPS API.
+- **iOS:** SwiftUI application.
+- **Windows:** native WPF application.
+- **Node software:** open-source Node.js + SQLite service that can run on a computer or server controlled by a community operator.
+- **No paid messaging provider:** no SMS, Twilio, Firebase, Supabase or mandatory commercial API.
 
-## Backend (development)
+## Product direction
+
+The target experience is a familiar messenger: username/password registration, global people search, direct chats, groups, public channels, voice notes, media and a polished native interface.
+
+## Current development status
+
+This repository is under active architectural migration. The current commits:
+- replace SMS/phone onboarding in both native clients with username + password;
+- add local group and channel API foundations;
+- add signed peer discovery and federated user search;
+- add a first text-message relay between explicitly configured peer nodes;
+- keep local SQLite storage on each node.
+
+Important limitations of this development snapshot:
+- peer nodes must be configured by their operators; there is not yet a public global directory or automatic peer discovery;
+- all participating nodes must currently share the same federation secret;
+- federated direct messages currently support text only; voice notes and file transfer between nodes are not yet implemented;
+- groups and channels are currently local to one node; cross-node group/channel federation is not yet implemented;
+- iOS background delivery and push notifications are not implemented;
+- a node must be reachable over the network to serve its users. Running a node on a home PC costs no hosting fee, but it is reachable only while that PC is online and network-accessible.
+
+This is not yet a Telegram-equivalent production release. Do not expose a node to the public internet until federation authentication, abuse controls, TLS, backups and rate limits have been reviewed.
+
+## Run one node locally
 
 Requirements: Node.js 20+.
+
+PowerShell:
 
 ```powershell
 npm install
@@ -18,20 +43,25 @@ $env:NODE_ENV = "development"
 npm start
 ```
 
-The development server listens on port 3000. OTP codes are printed to the server console and returned as a development-only debug field. Never run with `NODE_ENV=development` on a public server.
+The node listens on port 3000. The native clients currently have a development placeholder API address; configure it to the address of the node before connecting.
 
-## Phone registration
+## Configure a federated node
 
-Phone numbers use international E.164 format. In development, the one-time code is logged locally. In production, configure Twilio credentials:
-- `TWILIO_ACCOUNT_SID`
-- `TWILIO_AUTH_TOKEN`
-- `TWILIO_FROM_NUMBER`
+Copy `.env.example` to `.env` and set:
 
-Set `NODE_ENV=production` and a random `JWT_SECRET` of at least 32 characters. Production mode deliberately refuses to expose OTP codes when SMS credentials are missing. SMS delivery is provided by an external carrier and may incur charges.
+- `JWT_SECRET`: a unique random secret for this node's account tokens.
+- `NIFORT_NODE_URL`: this node's public HTTPS base URL.
+- `NIFORT_FEDERATION_SECRET`: a long random federation secret shared only with trusted peer operators.
+- `NIFORT_PEERS`: comma-separated HTTPS base URLs of trusted peer nodes.
+- `DATA_DIR`: persistent directory for SQLite, node identity and media.
+
+Every peer must list the other peer in `NIFORT_PEERS` and use the same federation secret. Each node creates a persistent `node.id` in its data directory. Back up the entire data directory.
+
+A peer network is not a free hosted service: operators contribute their own always-on machines, connectivity and storage. No single commercial provider is required, but availability depends on the participating nodes.
 
 ## Windows app
 
-Install the .NET 8 SDK. Set the API URL in `windows/Nifort/MainWindow.xaml.cs` (constant `Api`) to your deployed HTTPS backend, then run:
+Install the .NET 8 SDK:
 
 ```powershell
 dotnet build windows/Nifort/Nifort.csproj -c Release
@@ -40,7 +70,7 @@ dotnet run --project windows/Nifort/Nifort.csproj
 
 ## iPhone app
 
-Install Xcode on a Mac. Set the API URL in `ios/Nifort/NifortApp.swift` (constant `base`) to the same deployed HTTPS backend.
+Install Xcode on a Mac and XcodeGen:
 
 ```bash
 brew install xcodegen
@@ -49,20 +79,13 @@ xcodegen generate
 open Nifort.xcodeproj
 ```
 
-Select your iPhone, set your Apple Developer signing team in Xcode, then build and install. The CI workflow also compiles the iOS Simulator target.
+Select your iPhone, set your Apple Developer signing team, then build and install. The GitHub Actions workflow is intended to compile both native clients; check its latest run before relying on a build artifact.
 
-## Current implementation scope
+## Docker (self-hosting only)
 
-The native clients currently include phone-code sign-in, account creation, direct conversation list, user lookup, text messaging, message history, voice recording, audio upload and playback. iOS stores the session in Keychain; Windows protects it with DPAPI. Push notifications, groups, end-to-end encryption, image/file attachments UI and read receipts are not yet implemented.
+```powershell
+Copy-Item .env.example .env
+docker compose up -d --build
+```
 
-## Deploy the backend on Bothost
-
-Create a separate Node.js service from this repository (select the Node.js runtime, not the custom Dockerfile mode). Set the start command to `npm start`, internal port to `3000`, and persistent data path to `/app/data`. Configure `NODE_ENV=production`, `DATA_DIR=/app/data`, a random `JWT_SECRET` (32+ characters), and the Twilio variables above. Enable the HTTPS domain. After the host provides the API domain, put that exact `https://...` URL into the `base` constant in `ios/Nifort/NifortApp.swift` and the `Api` constant in `windows/Nifort/MainWindow.xaml.cs`, then rebuild both clients.
-
-## Run the backend with Docker
-
-Copy `.env.example` to `.env`, set a long random `JWT_SECRET`, add Twilio credentials for production SMS, then run `docker compose up -d --build`. The SQLite database and uploaded voice notes are stored in the mounted `./data` directory.
-
-## Hosting and availability
-
-The backend must be deployed to a persistent HTTPS host for iPhone and Windows to communicate over the internet at all times. A server running on your PC is reachable only while that PC is powered on and connected. Free hosting plans may sleep, cap traffic/storage, or remove persistent data; unlimited free online hosting cannot be guaranteed. Keep the SQLite database and uploads on persistent storage and back them up.
+Docker is optional and is only a packaging method. It does not rent or provide a server. Keep `DATA_DIR` on persistent storage and back it up.
