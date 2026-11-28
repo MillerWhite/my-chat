@@ -9,6 +9,11 @@ targets:
     platform: iOS
     sources:
       - Nifort
+    info:
+      properties:
+        NSLocalNetworkUsageDescription: "Nifort connects to the network node you choose to deliver chats and messages."
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.nifort.messenger
