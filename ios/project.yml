@@ -1,0 +1,17 @@
+name: Nifort
+options:
+  bundleIdPrefix: com.nifort
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  Nifort:
+    type: application
+    platform: iOS
+    sources:
+      - Nifort
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nifort.messenger
+        INFOPLIST_KEY_CFBundleDisplayName: Nifort
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1,2"
