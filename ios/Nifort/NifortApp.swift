@@ -751,11 +751,17 @@ struct ChannelDirectorySheet: View {
 
 struct ChannelConversationView: View {
     @EnvironmentObject var m: MessengerModel
+    @Environment(\.dismiss) private var dismiss
     let channel: Channel
     @State private var draft = ""
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.left").font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.82)).frame(width: 38, height: 42)
+                        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 13))
+                }.buttonStyle(.plain)
                 AvatarView(title: channel.title, size: 43)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(channel.title).font(.system(size: 16, weight: .semibold))
@@ -802,10 +808,16 @@ struct ChannelConversationView: View {
 
 struct ConversationView: View {
     @EnvironmentObject var m: MessengerModel
+    @Environment(\.dismiss) private var dismiss
     let conversation: Conversation
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.left").font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.82)).frame(width: 38, height: 42)
+                        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 13))
+                }.buttonStyle(.plain)
                 AvatarView(title: conversation.title ?? conversation.peer.displayName, size: 43)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(conversation.title ?? conversation.peer.displayName).font(.system(size: 16, weight: .semibold))
