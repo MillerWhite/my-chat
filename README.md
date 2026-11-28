@@ -53,7 +53,11 @@ Select your iPhone, set your Apple Developer signing team in Xcode, then build a
 
 ## Current implementation scope
 
-The native clients currently include phone-code sign-in, account creation, direct conversation list, user lookup, text messaging and message history. The backend retains voice upload support, but native voice recording/playback, push notifications, groups, end-to-end encryption, attachments UI and read receipts are not yet implemented. Those require separate client and server work.
+The native clients currently include phone-code sign-in, account creation, direct conversation list, user lookup, text messaging, message history, voice recording, audio upload and playback. iOS stores the session in Keychain; Windows protects it with DPAPI. Push notifications, groups, end-to-end encryption, image/file attachments UI and read receipts are not yet implemented.
+
+## Run the backend with Docker
+
+Copy `.env.example` to `.env`, set a long random `JWT_SECRET`, add Twilio credentials for production SMS, then run `docker compose up -d --build`. The SQLite database and uploaded voice notes are stored in the mounted `./data` directory.
 
 ## Hosting and availability
 
