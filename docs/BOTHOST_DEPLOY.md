@@ -20,7 +20,7 @@ Set these in the Bothost environment settings. Do not commit real secrets to Git
 | `PORT` | `3000` unless Bothost injects its own port |
 | `DATA_DIR` | `/app/data` |
 | `JWT_SECRET` | A randomly generated secret with at least 32 characters |
-| `NIFORT_NODE_URL` | The HTTPS URL assigned to this service |
+| `NIFORT_NODE_URL` | Optional; only needed when federation is enabled |
 
 `NIFORT_FEDERATION_SECRET` and `NIFORT_PEERS` are only needed if separate trusted nodes are added later. A single central service does not need federation configured.
 
@@ -36,7 +36,7 @@ A healthy service responds with JSON similar to:
 {"ok":true,"service":"nifort-api"}
 ```
 
-Keep the assigned HTTPS domain. It is an internal app setting, not a field shown to users.
+Keep the assigned HTTPS domain. It is an internal app setting, not a field shown to users. The single-node registration and messaging API works without federation variables.
 
 ## 4. Connect the iPhone build
 
