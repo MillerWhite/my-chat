@@ -107,7 +107,7 @@ app.get('/api/conversations/:id/messages',auth,(req,res)=>{
  const messages=db.prepare(\`SELECT m.id,m.sender_id,m.type,m.body,m.file_url,m.duration,m.created_at,u.username,u.display_name FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? AND m.created_at<? ORDER BY m.created_at DESC LIMIT 60\`).all(req.params.id,before).reverse();
  res.json({messages:messages.map(formatMessage)});
 });
-function formatMessage(m){return {id:m.id,senderId:m.sender_id,type:m.type,body:m.body,fileUrl:m.file_url,duration:m.duration,createdAt:m.created_at,sender:{username:m.username,displayName:m.display_name}};}
+function formatMessage(m){return {id:m.id,conversationId:m.conversation_id,senderId:m.sender_id,type:m.type,body:m.body,fileUrl:m.file_url,duration:m.duration,createdAt:m.created_at,sender:{username:m.username,displayName:m.display_name}};}
 const uploadDir=path.join(DATA,'uploads');fs.mkdirSync(uploadDir,{recursive:true});
 const storage=multer.diskStorage({destination:uploadDir,filename:(req,file,cb)=>cb(null,uid()+path.extname(file.originalname).toLowerCase())});
 const upload=multer({storage,limits:{fileSize:12*1024*1024},fileFilter:(req,file,cb)=>cb(null,/^(audio\/(webm|ogg|mp4|mpeg|wav|aac)|image\/(jpeg|png|webp|gif))$/.test(file.mimetype))});
