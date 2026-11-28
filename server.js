@@ -221,14 +221,17 @@ app.post('/api/conversations/remote',auth,(req,res)=>{
  res.json({conversationId:id});
 });
 app.get('/api/conversations',auth,(req,res)=>{
- const rows=db.prepare(`SELECT c.id,c.created_at, m.id AS message_id,m.type,m.body,m.file_url,m.created_at AS message_time,m.sender_id,u.id AS other_id,COALESCE(ra.username,u.username) AS username,COALESCE(ra.display_name,u.display_name) AS display_name,u.avatar
+ const rows=db.prepare(`SELECT c.id,c.created_at,c.kind,c.title,m.id AS message_id,m.type,m.body,m.file_url,m.created_at AS message_time,m.sender_id,
+ CASE WHEN c.kind='group' THEN c.id ELSE u.id END AS other_id,
+ CASE WHEN c.kind='group' THEN '' ELSE COALESCE(ra.username,u.username) END AS username,
+ CASE WHEN c.kind='group' THEN c.title ELSE COALESCE(ra.display_name,u.display_name) END AS display_name,u.avatar
  FROM conversations c JOIN members mine ON mine.conversation_id=c.id AND mine.user_id=?
- JOIN members peer ON peer.conversation_id=c.id AND peer.user_id<>?
- JOIN users u ON u.id=peer.user_id
+ LEFT JOIN members peer ON peer.conversation_id=c.id AND peer.user_id<>? AND c.kind='direct'
+ LEFT JOIN users u ON u.id=peer.user_id
  LEFT JOIN remote_accounts ra ON ra.shadow_user_id=u.id
  LEFT JOIN messages m ON m.id=(SELECT id FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1)
- WHERE c.kind='direct' ORDER BY COALESCE(m.created_at,c.created_at) DESC`).all(req.user.id,req.user.id);
- res.json({conversations:rows.map(r=>({id:r.id,createdAt:r.created_at,peer:{id:r.other_id,username:r.username,displayName:r.display_name,avatar:r.avatar},lastMessage:r.message_id?{type:r.type,body:r.body,fileUrl:r.file_url,createdAt:r.message_time,senderId:r.sender_id}:null}))});
+ WHERE c.kind IN ('direct','group') ORDER BY COALESCE(m.created_at,c.created_at) DESC`).all(req.user.id,req.user.id);
+ res.json({conversations:rows.map(r=>({id:r.id,kind:r.kind,title:r.title,createdAt:r.created_at,peer:{id:r.other_id,username:r.username||'',displayName:r.display_name||r.title||'Диалог',avatar:r.avatar},lastMessage:r.message_id?{type:r.type,body:r.body,fileUrl:r.file_url,createdAt:r.message_time,senderId:r.sender_id}:null}))});
 });
 
 // Groups: each group is a conversation with explicit member roles.
