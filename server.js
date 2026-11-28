@@ -18,7 +18,7 @@ const DATA = process.env.DATA_DIR || path.join(ROOT, '.data');
 fs.mkdirSync(DATA, { recursive: true });
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
-const SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? null : 'dev-only-change-this-secret');
+const SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? null : 'dev-only-change-this-secret-for-local-development');
 if (!SECRET || SECRET.length < 32) throw new Error('Set JWT_SECRET to a random string of at least 32 characters.');
 const db = new Database(path.join(DATA, 'messenger.sqlite'));
 db.pragma('journal_mode = WAL');
