@@ -30,6 +30,11 @@ CREATE TABLE IF NOT EXISTS members(conversation_id TEXT NOT NULL REFERENCES conv
 CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id), sender_id TEXT NOT NULL REFERENCES users(id), type TEXT NOT NULL, body TEXT, file_url TEXT, duration REAL, created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS messages_conversation_time ON messages(conversation_id, created_at);
 CREATE TABLE IF NOT EXISTS reads(user_id TEXT NOT NULL, conversation_id TEXT NOT NULL, last_read_at TEXT NOT NULL, PRIMARY KEY(user_id,conversation_id));
+CREATE TABLE IF NOT EXISTS group_profiles(conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE, description TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS channels(id TEXT PRIMARY KEY, username TEXT UNIQUE COLLATE NOCASE, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', owner_id TEXT NOT NULL REFERENCES users(id), is_public INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS channel_members(channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, role TEXT NOT NULL DEFAULT 'subscriber', joined_at TEXT NOT NULL, PRIMARY KEY(channel_id,user_id));
+CREATE TABLE IF NOT EXISTS channel_messages(id TEXT PRIMARY KEY, channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE, sender_id TEXT NOT NULL REFERENCES users(id), body TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS channel_messages_time ON channel_messages(channel_id,created_at);
+CREATE TABLE IF NOT EXISTS network_peers(url TEXT PRIMARY KEY, node_id TEXT, last_seen TEXT, status TEXT NOT NULL DEFAULT 'unknown');
 `);
 if (!db.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'phone')) db.exec('ALTER TABLE users ADD COLUMN phone TEXT');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_phone_unique ON users(phone) WHERE phone IS NOT NULL;\nCREATE TABLE IF NOT EXISTS phone_codes(phone TEXT PRIMARY KEY, code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);');
@@ -46,45 +51,6 @@ const io = new Server(server, { cors: { origin: false }, maxHttpBufferSize: 1e6 
 const uid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
 const tokenFor = user => jwt.sign({ sub: user.id }, SECRET, { expiresIn: '30d', issuer: 'nifort-messenger' });
-async function sendPhoneCode(phone, code) {
-  const { TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER } = process.env;
-  if (!TWILIO_ACCOUNT_SID || !TWILIO_AUTH_TOKEN || !TWILIO_FROM_NUMBER) {
-    if (process.env.NODE_ENV === 'production') throw new Error('SMS provider is not configured');
-    console.log(`[DEV OTP] ${phone}: ${code}`); return;
-  }
-  const body = new URLSearchParams({To:phone,From:TWILIO_FROM_NUMBER,Body:`Ваш код nifort: ${code}. Никому его не сообщайте.`});
-  const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_ACCOUNT_SID}/Messages.json`, {method:'POST',headers:{Authorization:'Basic '+Buffer.from(TWILIO_ACCOUNT_SID+':'+TWILIO_AUTH_TOKEN).toString('base64'),'Content-Type':'application/x-www-form-urlencoded'},body});
-  if (!response.ok) throw new Error('Не удалось отправить SMS');
-}
-app.post('/api/auth/request-code', rateLimit({windowMs:15*60_000,limit:4}), async (req,res)=>{
-  const phone=String(req.body.phone||'').replace(/[\s()-]/g,'');
-  if (!/^\+[1-9]\d{7,14}$/.test(phone)) return res.status(400).json({error:'Введите номер в международном формате, например +79991234567'});
-  const previous=db.prepare('SELECT created_at FROM phone_codes WHERE phone=?').get(phone);
-  if(previous && Date.now()-previous.created_at<60_000) return res.status(429).json({error:'Подождите минуту перед повторным запросом'});
-  const code=String(crypto.randomInt(100000,1000000));
-  try {
-    await sendPhoneCode(phone,code);
-    db.prepare('INSERT INTO phone_codes(phone,code_hash,expires_at,attempts,created_at) VALUES(?,?,?,?,?) ON CONFLICT(phone) DO UPDATE SET code_hash=excluded.code_hash,expires_at=excluded.expires_at,attempts=0,created_at=excluded.created_at').run(phone,crypto.createHash('sha256').update(code).digest('hex'),Date.now()+5*60_000,0,Date.now());
-    res.json({ok:true,expiresIn:300,...(process.env.NODE_ENV==='production'?{}:{debugCode:code})});
-  } catch(e) { res.status(503).json({error:e.message||'Сервис SMS временно недоступен'}); }
-});
-app.post('/api/auth/verify-code', rateLimit({windowMs:15*60_000,limit:10}), (req,res)=>{
-  const phone=String(req.body.phone||'').replace(/[\s()-]/g,'');
-  const code=String(req.body.code||'');
-  const row=db.prepare('SELECT * FROM phone_codes WHERE phone=?').get(phone);
-  if (!row || row.expires_at<Date.now() || row.attempts>=5) return res.status(400).json({error:'Код истёк. Запросите новый'});
-  const hash=crypto.createHash('sha256').update(code).digest('hex');
-  if (!/^\d{6}$/.test(code) || hash!==row.code_hash) { db.prepare('UPDATE phone_codes SET attempts=attempts+1 WHERE phone=?').run(phone); return res.status(400).json({error:'Неверный код'}); }
-  db.prepare('DELETE FROM phone_codes WHERE phone=?').run(phone);
-  let user=db.prepare('SELECT id,username,display_name,avatar,created_at,phone FROM users WHERE phone=?').get(phone);
-  if (!user) {
-    const username='p'+phone.replace(/\D/g,'').slice(-18);
-    const created={id:uid(),username,display_name:String(req.body.displayName||'Пользователь').trim().slice(0,32)||'Пользователь',password_hash:bcrypt.hashSync(crypto.randomBytes(32).toString('hex'),12),created_at:now(),phone};
-    db.prepare('INSERT INTO users(id,username,display_name,password_hash,created_at,phone) VALUES(@id,@username,@display_name,@password_hash,@created_at,@phone)').run(created);
-    user={id:created.id,username,display_name:created.display_name,avatar:null,created_at:created.created_at,phone};
-  }
-  res.json({token:tokenFor(user),user:safeUser(user)});
-});
 function auth(req,res,next) {
   try {
     const raw = (req.headers.authorization || '').replace(/^Bearer\s+/i,'');
@@ -143,7 +109,73 @@ app.get('/api/conversations',auth,(req,res)=>{
  ORDER BY COALESCE(m.created_at,c.created_at) DESC`).all(req.user.id,req.user.id);
  res.json({conversations:rows.map(r=>({id:r.id,createdAt:r.created_at,peer:{id:r.other_id,username:r.username,displayName:r.display_name,avatar:r.avatar},lastMessage:r.message_id?{type:r.type,body:r.body,fileUrl:r.file_url,createdAt:r.message_time,senderId:r.sender_id}:null}))});
 });
-function isMember(conversationId,userId){return !!db.prepare('SELECT 1 FROM members WHERE conversation_id=? AND user_id=?').get(conversationId,userId);}
+
+// Groups: each group is a conversation with explicit member roles.
+app.post('/api/groups',auth,(req,res)=>{
+ const title=String(req.body.title||'').trim().slice(0,64);
+ const description=String(req.body.description||'').trim().slice(0,280);
+ if(title.length<2) return res.status(400).json({error:'Название группы должно содержать минимум 2 символа'});
+ const id=uid(),ts=now();
+ const tx=db.transaction(()=>{
+  db.prepare("INSERT INTO conversations(id,created_at,kind,title,owner_id) VALUES(?,?,'group',?,?)").run(id,ts,title,req.user.id);
+  db.prepare('INSERT INTO members(conversation_id,user_id) VALUES(?,?)').run(id,req.user.id);
+  db.prepare("INSERT INTO group_profiles(conversation_id,description,created_at) VALUES(?,?,?)").run(id,description,ts);
+ });
+ tx(); res.status(201).json({id,title,description,createdAt:ts});
+});
+app.get('/api/groups',auth,(req,res)=>{
+ const groups=db.prepare("SELECT c.id,c.title,g.description,c.created_at,(SELECT COUNT(*) FROM members m WHERE m.conversation_id=c.id) AS memberCount FROM conversations c JOIN members mine ON mine.conversation_id=c.id AND mine.user_id=? LEFT JOIN group_profiles g ON g.conversation_id=c.id WHERE c.kind='group' ORDER BY c.created_at DESC").all(req.user.id);
+ res.json({groups});
+});
+app.post('/api/groups/:id/members',auth,(req,res)=>{
+ const id=req.params.id, target=String(req.body.userId||'');
+ if(!isMember(id,req.user.id)||!db.prepare("SELECT 1 FROM conversations WHERE id=? AND kind='group'").get(id)) return res.status(403).json({error:'Нет доступа к группе'});
+ const role=db.prepare('SELECT owner_id FROM conversations WHERE id=?').get(id);
+ if(role.owner_id!==req.user.id) return res.status(403).json({error:'Добавлять участников может создатель группы'});
+ if(!db.prepare('SELECT id FROM users WHERE id=?').get(target)) return res.status(404).json({error:'Пользователь не найден'});
+ db.prepare('INSERT OR IGNORE INTO members(conversation_id,user_id) VALUES(?,?)').run(id,target);
+ res.json({ok:true});
+});
+app.post('/api/channels',auth,(req,res)=>{
+ const title=String(req.body.title||'').trim().slice(0,64), username=String(req.body.username||'').trim().toLowerCase().replace(/^@/,'');
+ const description=String(req.body.description||'').trim().slice(0,280), isPublic=req.body.isPublic!==false;
+ if(title.length<2) return res.status(400).json({error:'Название канала должно содержать минимум 2 символа'});
+ if(username&&!/^[a-z0-9_]{3,24}$/.test(username)) return res.status(400).json({error:'Ссылка канала: 3–24 символа, латиница, цифры и _'});
+ const id=uid(),ts=now();
+ try {
+  db.prepare('INSERT INTO channels(id,username,title,description,owner_id,is_public,created_at) VALUES(?,?,?,?,?,?,?)').run(id,username||null,title,description,req.user.id,isPublic?1:0,ts);
+  db.prepare("INSERT INTO channel_members(channel_id,user_id,role,joined_at) VALUES(?,?,'owner',?)").run(id,req.user.id,ts);
+ } catch(e) { if(String(e.message).includes('UNIQUE')) return res.status(409).json({error:'Ссылка канала уже занята'}); throw e; }
+ res.status(201).json({id,username,title,description,isPublic,createdAt:ts});
+});
+app.get('/api/channels',auth,(req,res)=>{
+ const q=String(req.query.q||'').trim().replace(/^@/,'').slice(0,40);
+ const rows=q.length>=2
+  ? db.prepare("SELECT c.id,c.username,c.title,c.description,c.is_public,(SELECT COUNT(*) FROM channel_members m WHERE m.channel_id=c.id) AS subscribers FROM channels c WHERE c.is_public=1 AND (c.username LIKE ? OR c.title LIKE ?) ORDER BY c.title LIMIT 40").all('%'+q+'%','%'+q+'%')
+  : db.prepare("SELECT c.id,c.username,c.title,c.description,c.is_public,(SELECT COUNT(*) FROM channel_members m WHERE m.channel_id=c.id) AS subscribers FROM channels c JOIN channel_members m ON m.channel_id=c.id AND m.user_id=? ORDER BY c.created_at DESC").all(req.user.id);
+ res.json({channels:rows});
+});
+app.post('/api/channels/:id/join',auth,(req,res)=>{
+ const channel=db.prepare('SELECT id,is_public FROM channels WHERE id=?').get(req.params.id);
+ if(!channel||!channel.is_public) return res.status(404).json({error:'Публичный канал не найден'});
+ db.prepare("INSERT OR IGNORE INTO channel_members(channel_id,user_id,role,joined_at) VALUES(?,?,'subscriber',?)").run(channel.id,req.user.id,now());
+ res.json({ok:true});
+});
+app.get('/api/channels/:id/messages',auth,(req,res)=>{
+ if(!db.prepare('SELECT 1 FROM channel_members WHERE channel_id=? AND user_id=?').get(req.params.id,req.user.id)) return res.status(403).json({error:'Сначала подпишитесь на канал'});
+ const rows=db.prepare('SELECT m.id,m.body,m.created_at,u.id AS sender_id,u.username,u.display_name FROM channel_messages m JOIN users u ON u.id=m.sender_id WHERE m.channel_id=? ORDER BY m.created_at DESC LIMIT 100').all(req.params.id).reverse();
+ res.json({messages:rows.map(m=>({id:m.id,body:m.body,createdAt:m.created_at,sender:{id:m.sender_id,username:m.username,displayName:m.display_name}}))});
+});
+app.post('/api/channels/:id/messages',auth,(req,res)=>{
+ const c=db.prepare('SELECT owner_id FROM channels WHERE id=?').get(req.params.id);
+ if(!c||c.owner_id!==req.user.id) return res.status(403).json({error:'Публиковать может владелец канала'});
+ const body=String(req.body.body||'').trim().slice(0,4000);
+ if(!body) return res.status(400).json({error:'Пустая публикация'});
+ const m={id:uid(),channel_id:req.params.id,sender_id:req.user.id,body,created_at:now()};
+ db.prepare('INSERT INTO channel_messages(id,channel_id,sender_id,body,created_at) VALUES(@id,@channel_id,@sender_id,@body,@created_at)').run(m);
+ res.status(201).json({message:{id:m.id,body,createdAt:m.created_at,sender:safeUser(req.user)}});
+});
+\nfunction isMember(conversationId,userId){return !!db.prepare('SELECT 1 FROM members WHERE conversation_id=? AND user_id=?').get(conversationId,userId);}
 app.post('/api/messages',auth,(req,res)=>{
  const conversationId=String(req.body.conversationId||'');
  if(!isMember(conversationId,req.user.id)) return res.status(403).json({error:'Нет доступа к диалогу'});
