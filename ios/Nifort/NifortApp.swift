@@ -173,14 +173,14 @@ struct RootView: View {
         ZStack {
             PremiumBackdrop()
             Group {
-                if model.token == nil { AuthView() }
+                if model.token == nil || model.nodeAddress.isEmpty { AuthView() }
                 else { ChatHomeView() }
             }
             .transition(.opacity.combined(with: .scale(scale: 0.985)))
         }
         .animation(.spring(response: 0.48, dampingFraction: 0.86), value: model.token == nil)
         .task {
-            if model.token != nil {
+            if model.token != nil && !model.nodeAddress.isEmpty {
                 await model.refresh()
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(4))
