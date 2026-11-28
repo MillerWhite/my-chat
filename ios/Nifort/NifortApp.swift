@@ -69,7 +69,7 @@ struct NifortApp: App {
         } catch { self.error = error.localizedDescription }
     }
     private func request<T: Decodable>(_ path: String, body: [String: String]? = nil) async throws -> T {
-        var req = URLRequest(url: base.appending(path: path))
+        var req = URLRequest(url: URL(string: path, relativeTo: base)!.absoluteURL)
         req.httpMethod = body == nil ? "GET" : "POST"
         if let body { req.httpBody = try JSONSerialization.data(withJSONObject: body); req.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
