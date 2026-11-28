@@ -67,9 +67,9 @@ const now = () => new Date().toISOString();
 const nodeIdFile = path.join(DATA, 'node.id');
 const NODE_ID = fs.existsSync(nodeIdFile) ? fs.readFileSync(nodeIdFile,'utf8').trim() : uid();
 if (!fs.existsSync(nodeIdFile)) fs.writeFileSync(nodeIdFile, NODE_ID, {mode:0o600});
-const NODE_URL = String(process.env.NIFORT_NODE_URL || '').replace(/\\/$/,'');
+const NODE_URL = String(process.env.NIFORT_NODE_URL || '').replace(/\/$/,'');
 const FEDERATION_SECRET = process.env.NIFORT_FEDERATION_SECRET || '';
-const PEER_URLS = [...new Set(String(process.env.NIFORT_PEERS || '').split(',').map(v=>v.trim().replace(/\\/$/,'')).filter(v=>/^https?:\\/\\//i.test(v) && v!==NODE_URL))];
+const PEER_URLS = [...new Set(String(process.env.NIFORT_PEERS || '').split(',').map(v=>v.trim().replace(/\/$/,'')).filter(v=>/^https?:\/\//i.test(v) && v!==NODE_URL))];
 for (const url of PEER_URLS) db.prepare("INSERT INTO network_peers(url,status) VALUES(?,'configured') ON CONFLICT(url) DO NOTHING").run(url);
 function federationSignature(pathname, timestamp) {
  return crypto.createHmac('sha256',FEDERATION_SECRET).update(timestamp+'.'+pathname).digest('hex');
@@ -78,7 +78,7 @@ function requireFederation(req,res,next) {
  if(!FEDERATION_SECRET) return res.status(503).json({error:'Federation is not configured on this node'});
  const timestamp=String(req.header('x-nifort-time')||'');
  const signature=String(req.header('x-nifort-signature')||'');
- if(!/^\\d+$/.test(timestamp)||Math.abs(Date.now()-Number(timestamp))>5*60_000) return res.status(401).json({error:'Expired federation request'});
+ if(!/^\d+$/.test(timestamp)||Math.abs(Date.now()-Number(timestamp))>5*60_000) return res.status(401).json({error:'Expired federation request'});
  const expected=Buffer.from(federationSignature(req.originalUrl.split('?')[0],timestamp));
  const supplied=Buffer.from(signature);
  if(expected.length!==supplied.length||!crypto.timingSafeEqual(expected,supplied)) return res.status(401).json({error:'Invalid federation signature'});
