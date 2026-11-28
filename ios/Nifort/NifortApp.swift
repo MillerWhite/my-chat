@@ -264,7 +264,7 @@ struct ChannelConversationView: View {
     @EnvironmentObject var m: MessengerModel
     let channel: Channel
     @State private var draft = ""
-    var body: some View { VStack(spacing: 0) { Text(channel.title).font(.title2.bold()).frame(maxWidth: .infinity, alignment: .leading).padding(); ScrollView { LazyVStack(alignment: .leading, spacing: 12) { ForEach(m.channelMessages) { item in VStack(alignment: .leading, spacing: 5) { Text(item.sender.displayName).font(.caption.bold()).foregroundStyle(.mint); Text(item.body).foregroundStyle(.white) }.frame(maxWidth: .infinity, alignment: .leading).padding(14).background(.white.opacity(0.06)).clipShape(RoundedRectangle(cornerRadius: 16)) } }.padding() }; HStack { TextField("Публикация канала…", text: $draft).fieldStyle(); Button { let value=draft; draft=""; Task { await m.publishChannelMessage(value) } } label: { Image(systemName: "arrow.up").frame(width: 44,height: 44).background(.mint).foregroundStyle(.black).clipShape(Circle()) } }.padding() }.background(Color(red: 0.04, green: 0.05, blue: 0.06)) }
+    var body: some View { VStack(spacing: 0) { Text(channel.title).font(.title2.bold()).frame(maxWidth: .infinity, alignment: .leading).padding(); ScrollView { LazyVStack(alignment: .leading, spacing: 12) { ForEach(m.channelMessages) { item in VStack(alignment: .leading, spacing: 5) { Text(item.sender.displayName).font(.caption.bold()).foregroundStyle(.mint); Text(item.body).foregroundStyle(.white) }.frame(maxWidth: .infinity, alignment: .leading).padding(14).background(.white.opacity(0.06)).clipShape(RoundedRectangle(cornerRadius: 16)) } }.padding() }; if channel.ownerId == m.currentUserId { HStack { TextField("Публикация канала…", text: $draft).fieldStyle(); Button { let value=draft; draft=""; Task { await m.publishChannelMessage(value) } } label: { Image(systemName: "arrow.up").frame(width: 44,height: 44).background(.mint).foregroundStyle(.black).clipShape(Circle()) } }.padding() } }.background(Color(red: 0.04, green: 0.05, blue: 0.06)) }
 }
 struct ConversationView: View {
     @EnvironmentObject var m: MessengerModel
@@ -310,7 +310,7 @@ struct LastMessage: Decodable { let type: String; let body: String?; let created
 struct Message: Decodable, Identifiable { let id: String; let senderId: String; let type: String; let body: String?; let fileUrl: String?; let duration: Double? }
 struct User: Decodable { let id: String; let username: String; let displayName: String; let nodeUrl: String?; let nodeId: String?; let remote: Bool? }
 struct ConversationsResponse: Decodable { let conversations: [Conversation] }
-struct Channel: Decodable, Identifiable { let id: String; let username: String?; let title: String; let description: String; let isPublic: Bool; let subscribers: Int }
+struct Channel: Decodable, Identifiable { let id: String; let username: String?; let title: String; let description: String; let ownerId: String?; let isPublic: Bool; let subscribers: Int }
 struct ChannelsResponse: Decodable { let channels: [Channel] }
 struct ChannelMessage: Decodable, Identifiable { let id: String; let body: String; let createdAt: String; let sender: ChannelSender }
 struct ChannelSender: Decodable { let id: String; let username: String; let displayName: String }
