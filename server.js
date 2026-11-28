@@ -301,7 +301,7 @@ app.post('/api/channels/:id/messages',auth,(req,res)=>{
  db.prepare('INSERT INTO channel_messages(id,channel_id,sender_id,body,created_at) VALUES(@id,@channel_id,@sender_id,@body,@created_at)').run(m);
  res.status(201).json({message:{id:m.id,body,createdAt:m.created_at,sender:safeUser(req.user)}});
 });
-\nfunction isMember(conversationId,userId){return !!db.prepare('SELECT 1 FROM members WHERE conversation_id=? AND user_id=?').get(conversationId,userId);}
+function isMember(conversationId,userId){return !!db.prepare('SELECT 1 FROM members WHERE conversation_id=? AND user_id=?').get(conversationId,userId);}
 app.post('/api/messages',auth,async (req,res)=>{
  const conversationId=String(req.body.conversationId||'');
  if(!isMember(conversationId,req.user.id)) return res.status(403).json({error:'Нет доступа к диалогу'});
