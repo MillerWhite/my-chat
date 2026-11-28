@@ -457,6 +457,15 @@ struct ListingCard: View {
             }
             Text(item.description).font(.subheadline).foregroundStyle(OutsideStyle.muted).lineLimit(3)
             HStack(spacing: 7) {
+                if let value = item.hourly_rate { Label("1 ч · \\(value) ₽", systemImage: "clock").font(.caption2).foregroundStyle(OutsideStyle.silver) }
+                if let value = item.two_hour_rate { Label("2 ч · \\(value) ₽", systemImage: "clock").font(.caption2).foregroundStyle(OutsideStyle.silver) }
+                if let value = item.day_rate { Label("День · \\(value) ₽", systemImage: "sun.max").font(.caption2).foregroundStyle(OutsideStyle.silver) }
+                if let value = item.night_rate { Label("Ночь · \\(value) ₽", systemImage: "moon").font(.caption2).foregroundStyle(OutsideStyle.silver) }
+            }
+            if let extras = item.extras, !extras.isEmpty {
+                Text("Дополнительно: " + extras.joined(separator: " · ")).font(.caption).foregroundStyle(OutsideStyle.muted).lineLimit(2)
+            }
+            HStack(spacing: 7) {
                 Image(systemName: "mappin.and.ellipse")
                 Text([item.city, item.district, item.metro].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
             }.font(.caption).foregroundStyle(OutsideStyle.muted)

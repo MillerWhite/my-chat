@@ -16,6 +16,7 @@ jobs:
           xcodegen generate
       - name: Build iOS Simulator app
         run: |
+          cd ios
           xcodebuild \
             -project OUTSIDE.xcodeproj \
             -scheme OUTSIDE \

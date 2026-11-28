@@ -28,6 +28,7 @@ workflows:
       - name: Build unsigned iPhone app
         script: |
           set -e
+          cd ios
           xcodebuild \
             -project OUTSIDE.xcodeproj \
             -scheme OUTSIDE \
