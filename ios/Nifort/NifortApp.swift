@@ -310,8 +310,7 @@ struct AuthView: View {
                     .padding(.top, 14)
 
                     VStack(alignment: .leading, spacing: 13) {
-                        Text("ТВОЁ
-ПРОСТРАНСТВО.")
+                        Text("ТВОЁ\nПРОСТРАНСТВО.")
                             .font(.system(size: 39, weight: .bold, design: .rounded))
                             .tracking(-1.9).lineSpacing(-3).foregroundStyle(silver)
                         Text("Общение без лишнего шума.")
