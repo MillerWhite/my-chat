@@ -10,6 +10,8 @@ using System.Windows.Threading;
 using System.Windows.Media;
 using System.Diagnostics;
 using NAudio.Wave;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace Nifort;
 public partial class MainWindow : Window {
@@ -26,11 +28,11 @@ public partial class MainWindow : Window {
     private string? recordingPath;
     private readonly MediaPlayer mediaPlayer = new();
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
-    public MainWindow() { InitializeComponent(); ChatList.ItemsSource=chats; MessageList.ItemsSource=messages; timer.Tick += async (_,_) => await RefreshAsync(); }
+    public MainWindow() { InitializeComponent(); ChatList.ItemsSource=chats; MessageList.ItemsSource=messages; timer.Tick += async (_,_) => await RefreshAsync(); token=LoadSession(); if(token!=null){AuthOverlay.Visibility=Visibility.Collapsed; _=RefreshAsync(); timer.Start();} }
     private async Task<T> Get<T>(string path) { using var req=new HttpRequestMessage(HttpMethod.Get,Api+path); if(token!=null) req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token); using var res=await Http.SendAsync(req); var body=await res.Content.ReadAsStringAsync(); if(!res.IsSuccessStatusCode) throw new Exception(body); return JsonSerializer.Deserialize<T>(body,Json)!; }
     private async Task<T> Post<T>(string path,object data) { using var req=new HttpRequestMessage(HttpMethod.Post,Api+path){Content=new StringContent(JsonSerializer.Serialize(data),System.Text.Encoding.UTF8,"application/json")}; if(token!=null) req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token); using var res=await Http.SendAsync(req); var body=await res.Content.ReadAsStringAsync(); if(!res.IsSuccessStatusCode) throw new Exception(body); return JsonSerializer.Deserialize<T>(body,Json)!; }
     private async void RequestCode_Click(object sender,RoutedEventArgs e) { try { phone=PhoneInput.Text.Trim(); var r=await Post<CodeResult>("/api/auth/request-code",new {phone}); CodeInput.Visibility=Visibility.Visible; VerifyButton.Visibility=Visibility.Visible; AuthStatus.Text=r.DebugCode is null?"Код отправлен. Проверьте SMS.":"Тестовый код: "+r.DebugCode; } catch(Exception ex){AuthStatus.Text=ex.Message;} }
-    private async void Verify_Click(object sender,RoutedEventArgs e) { try { var r=await Post<AuthResult>("/api/auth/verify-code",new {phone,code=CodeInput.Text,displayName=NameInput.Text}); token=r.Token; AuthOverlay.Visibility=Visibility.Collapsed; await RefreshAsync(); timer.Start(); } catch(Exception ex){AuthStatus.Text=ex.Message;} }
+    private async void Verify_Click(object sender,RoutedEventArgs e) { try { var r=await Post<AuthResult>("/api/auth/verify-code",new {phone,code=CodeInput.Text,displayName=NameInput.Text}); token=r.Token; SaveSession(token); AuthOverlay.Visibility=Visibility.Collapsed; await RefreshAsync(); timer.Start(); } catch(Exception ex){AuthStatus.Text=ex.Message;} }
     private async Task RefreshAsync() { if(token==null)return; try { var r=await Get<ConversationsResult>("/api/conversations"); chats.Clear(); foreach(var c in r.Conversations) chats.Add(c); if(active!=null) await LoadMessages(active); } catch { } }
     private async Task LoadMessages(Conversation c) { var r=await Get<MessagesResult>("/api/conversations/"+c.Id+"/messages"); messages.Clear(); foreach(var m in r.Messages) messages.Add(m); }
     private async void ChatList_SelectionChanged(object sender,SelectionChangedEventArgs e) { if(ChatList.SelectedItem is Conversation c){active=c; HeaderTitle.Text=c.Peer.DisplayName; await LoadMessages(c);} }
@@ -38,6 +40,17 @@ public partial class MainWindow : Window {
     private async void MessageInput_KeyDown(object sender,KeyEventArgs e) { if(e.Key==Key.Enter){e.Handled=true;await SendMessage();} }
     private async Task SendMessage() { if(active==null||string.IsNullOrWhiteSpace(MessageInput.Text))return; var text=MessageInput.Text; MessageInput.Clear(); try { await Post<JsonElement>("/api/messages",new {conversationId=active.Id,type="text",body=text}); await RefreshAsync(); } catch(Exception ex){MessageBox.Show(ex.Message,"nifort");} }
     private async void NewChat_Click(object sender,RoutedEventArgs e) { var name=Microsoft.VisualBasic.Interaction.InputBox("Логин пользователя","Новый диалог"); if(string.IsNullOrWhiteSpace(name))return; try { var users=await Get<UsersResult>("/api/users/search?q="+Uri.EscapeDataString(name)); var u=users.Users.FirstOrDefault(); if(u==null)throw new Exception("Пользователь не найден"); await Post<JsonElement>("/api/conversations",new {userId=u.Id}); await RefreshAsync(); } catch(Exception ex){MessageBox.Show(ex.Message,"nifort");} }
+    private static string SessionFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"Nifort","session.bin");
+    private static void SaveSession(string value) {
+        Directory.CreateDirectory(Path.GetDirectoryName(SessionFile)!);
+        var encrypted=ProtectedData.Protect(Encoding.UTF8.GetBytes(value),null,DataProtectionScope.CurrentUser);
+        File.WriteAllBytes(SessionFile,encrypted);
+    }
+    private static string? LoadSession() {
+        try { return File.Exists(SessionFile)?Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(SessionFile),null,DataProtectionScope.CurrentUser)):null; }
+        catch { return null; }
+    }
+    private static void ClearSession() { try { if(File.Exists(SessionFile))File.Delete(SessionFile); } catch { } }
     private async void Record_Click(object sender,RoutedEventArgs e) {
         if (recorder == null) {
             if (active == null) { MessageBox.Show("Сначала откройте диалог.","nifort"); return; }
@@ -87,7 +100,7 @@ public partial class MainWindow : Window {
     private void PlayVoice_Click(object sender,RoutedEventArgs e) {
         if(sender is Button { Tag: string path } && !string.IsNullOrWhiteSpace(path)) { mediaPlayer.Open(new Uri(Api+path)); mediaPlayer.Play(); }
     }
-    private void Logout_Click(object sender,RoutedEventArgs e){timer.Stop();token=null;chats.Clear();messages.Clear();active=null;AuthOverlay.Visibility=Visibility.Visible;}
+    private void Logout_Click(object sender,RoutedEventArgs e){timer.Stop();token=null;ClearSession();chats.Clear();messages.Clear();active=null;AuthOverlay.Visibility=Visibility.Visible;}
 }
 public record CodeResult(bool Ok,string? DebugCode);
 public record AuthResult(string Token,User User);
