@@ -1,116 +1,140 @@
-const express = require('express');
-const http = require('http');
-const socketIo = require('socket.io');
+'use strict';
 const path = require('path');
+const fs = require('fs');
+const http = require('http');
+const crypto = require('crypto');
+const express = require('express');
+const helmet = require('helmet');
+const compression = require('compression');
+const rateLimit = require('express-rate-limit');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const Database = require('better-sqlite3');
+const multer = require('multer');
+const { Server } = require('socket.io');
 
+const ROOT = __dirname;
+const DATA = process.env.DATA_DIR || path.join(ROOT, '.data');
+fs.mkdirSync(DATA, { recursive: true });
+const PORT = Number(process.env.PORT || 3000);
+const HOST = process.env.HOST || '0.0.0.0';
+const SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? null : 'dev-only-change-this-secret');
+if (!SECRET || SECRET.length < 32) throw new Error('Set JWT_SECRET to a random string of at least 32 characters.');
+const db = new Database(path.join(DATA, 'messenger.sqlite'));
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+db.exec(\`
+CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL COLLATE NOCASE, display_name TEXT NOT NULL, password_hash TEXT NOT NULL, avatar TEXT, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS conversations(id TEXT PRIMARY KEY, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS members(conversation_id TEXT NOT NULL REFERENCES conversations(id), user_id TEXT NOT NULL REFERENCES users(id), PRIMARY KEY(conversation_id,user_id));
+CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id), sender_id TEXT NOT NULL REFERENCES users(id), type TEXT NOT NULL, body TEXT, file_url TEXT, duration REAL, created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS messages_conversation_time ON messages(conversation_id, created_at);
+CREATE TABLE IF NOT EXISTS reads(user_id TEXT NOT NULL, conversation_id TEXT NOT NULL, last_read_at TEXT NOT NULL, PRIMARY KEY(user_id,conversation_id));
+\`);
 const app = express();
+app.disable('x-powered-by');
+app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false }));
+app.use(compression());
+app.use(express.json({ limit: '32kb' }));
+app.use('/api/', rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false }));
+app.use(express.static(path.join(ROOT, 'public')));
 const server = http.createServer(app);
-const io = socketIo(server, {
-    cors: {
-        origin: "*",
-        methods: ["GET", "POST"],
-        credentials: true
-    },
-    transports: ['websocket', 'polling']
+const io = new Server(server, { cors: { origin: false }, maxHttpBufferSize: 1e6 });
+const uid = () => crypto.randomUUID();
+const now = () => new Date().toISOString();
+const tokenFor = user => jwt.sign({ sub: user.id }, SECRET, { expiresIn: '30d', issuer: 'nifort-messenger' });
+function auth(req,res,next) {
+  try {
+    const raw = (req.headers.authorization || '').replace(/^Bearer\s+/i,'');
+    const payload = jwt.verify(raw, SECRET, { issuer:'nifort-messenger' });
+    req.user = db.prepare('SELECT id,username,display_name,avatar,created_at FROM users WHERE id=?').get(payload.sub);
+    if (!req.user) return res.status(401).json({error:'Аккаунт не найден'});
+    next();
+  } catch { return res.status(401).json({error:'Войдите в аккаунт'}); }
+}
+const safeUser = u => ({id:u.id,username:u.username,displayName:u.display_name,avatar:u.avatar});
+app.post('/api/register', rateLimit({windowMs:15*60_000,limit:8}), (req,res)=>{
+  const username = String(req.body.username||'').trim().toLowerCase();
+  const displayName = String(req.body.displayName||'').trim();
+  const password = String(req.body.password||'');
+  if (!/^[a-z0-9_]{3,20}$/.test(username)) return res.status(400).json({error:'Логин: 3–20 символов, латиница, цифры и _'});
+  if (displayName.length < 2 || displayName.length > 32) return res.status(400).json({error:'Имя должно содержать 2–32 символа'});
+  if (password.length < 8 || password.length > 72) return res.status(400).json({error:'Пароль должен содержать минимум 8 символов'});
+  if (db.prepare('SELECT id FROM users WHERE username=?').get(username)) return res.status(409).json({error:'Этот логин уже занят'});
+  const user = {id:uid(),username,display_name:displayName,password_hash:bcrypt.hashSync(password,12),created_at:now()};
+  db.prepare('INSERT INTO users(id,username,display_name,password_hash,created_at) VALUES(@id,@username,@display_name,@password_hash,@created_at)').run(user);
+  res.status(201).json({token:tokenFor(user),user:safeUser(user)});
 });
-
-// Раздаем статику
-app.use(express.static(path.join(__dirname)));
-
-// Хранилище сообщений и пользователей
-let messages = [];
-let users = {};
-
-// Очистка старых сообщений (оставляем последние 100)
-const MAX_MESSAGES = 100;
-
-io.on('connection', (socket) => {
-    console.log(`🔵 Пользователь подключился: ${socket.id}`);
-    
-    // Отправляем историю новому пользователю
-    socket.emit('history', messages);
-    
-    // Отправляем список онлайн пользователей
-    io.emit('users_update', Object.values(users));
-
-    // Регистрация пользователя
-    socket.on('register', (username) => {
-        const oldUser = Object.keys(users).find(key => users[key] === username);
-        if (oldUser) {
-            delete users[oldUser];
-        }
-        
-        users[socket.id] = username;
-        socket.username = username;
-        
-        // Уведомляем всех о новом пользователе
-        io.emit('user_joined', {
-            id: socket.id,
-            name: username,
-            users: Object.values(users)
-        });
-        
-        io.emit('users_update', Object.values(users));
-        console.log(`👤 ${username} присоединился к чату`);
-    });
-
-    // Получение нового сообщения
-    socket.on('newMessage', (data) => {
-        const msg = {
-            id: Date.now(),
-            text: data.text,
-            sender: data.sender,
-            senderId: socket.id,
-            time: new Date().toLocaleTimeString(),
-            timestamp: Date.now()
-        };
-        
-        messages.push(msg);
-        
-        // Ограничиваем историю
-        if (messages.length > MAX_MESSAGES) {
-            messages = messages.slice(-MAX_MESSAGES);
-        }
-        
-        // Отправляем ВСЕМ (включая отправителя)
-        io.emit('newMessage', msg);
-        console.log(`💬 ${msg.sender}: ${msg.text}`);
-    });
-
-    // Набор текста (печатает...)
-    socket.on('typing', (isTyping) => {
-        socket.broadcast.emit('user_typing', {
-            id: socket.id,
-            name: socket.username || 'Аноним',
-            isTyping: isTyping
-        });
-    });
-
-    // Отключение пользователя
-    socket.on('disconnect', () => {
-        const username = users[socket.id] || 'Неизвестный';
-        delete users[socket.id];
-        
-        io.emit('user_left', {
-            id: socket.id,
-            name: username,
-            users: Object.values(users)
-        });
-        
-        io.emit('users_update', Object.values(users));
-        console.log(`🔴 ${username} покинул чат`);
-    });
+app.post('/api/login', rateLimit({windowMs:15*60_000,limit:15}), (req,res)=>{
+  const username=String(req.body.username||'').trim().toLowerCase();
+  const user=db.prepare('SELECT * FROM users WHERE username=?').get(username);
+  if (!user || !bcrypt.compareSync(String(req.body.password||''),user.password_hash)) return res.status(401).json({error:'Неверный логин или пароль'});
+  res.json({token:tokenFor(user),user:safeUser(user)});
 });
-
-const PORT = 3000;
-server.listen(PORT, '0.0.0.0', () => {
-    console.log(`
-╔═══════════════════════════════════════╗
-║   ✅ ЧАТ-СЕРВЕР ЗАПУЩЕН!             ║
-╠═══════════════════════════════════════╣
-║   📡 Порт: ${PORT}                      ║
-║   🌐 Локальный: http://localhost:${PORT} ║
-║   📱 iPhone: http://ВАШ_IP:${PORT}    ║
-╚═══════════════════════════════════════╝
-    `);
+app.get('/api/me',auth,(req,res)=>res.json({user:safeUser(req.user)}));
+app.get('/api/users/search',auth,(req,res)=>{
+  const q=String(req.query.q||'').trim().replace(/^@/,'').slice(0,30);
+  if(q.length<2) return res.json({users:[]});
+  const users=db.prepare("SELECT id,username,display_name,avatar FROM users WHERE id<>? AND (username LIKE ? OR display_name LIKE ?) LIMIT 15").all(req.user.id,'%'+q+'%','%'+q+'%');
+  res.json({users:users.map(safeUser)});
 });
+function conversationBetween(a,b) {
+  const found=db.prepare(\`SELECT c.id FROM conversations c JOIN members m1 ON m1.conversation_id=c.id AND m1.user_id=? JOIN members m2 ON m2.conversation_id=c.id AND m2.user_id=? LIMIT 1\`).get(a,b);
+  if(found) return found.id;
+  const id=uid(), ts=now();
+  const tx=db.transaction(()=>{db.prepare('INSERT INTO conversations(id,created_at) VALUES(?,?)').run(id,ts);const add=db.prepare('INSERT INTO members(conversation_id,user_id) VALUES(?,?)');add.run(id,a);add.run(id,b);});
+  tx(); return id;
+}
+app.post('/api/conversations',auth,(req,res)=>{
+  const other=db.prepare('SELECT id FROM users WHERE id=?').get(String(req.body.userId||''));
+  if(!other || other.id===req.user.id) return res.status(400).json({error:'Пользователь не найден'});
+  const id=conversationBetween(req.user.id,other.id);
+  res.json({conversationId:id});
+});
+app.get('/api/conversations',auth,(req,res)=>{
+ const rows=db.prepare(\`SELECT c.id,c.created_at, m.id AS message_id,m.type,m.body,m.file_url,m.created_at AS message_time,m.sender_id,u.id AS other_id,u.username,u.display_name,u.avatar
+ FROM conversations c JOIN members mine ON mine.conversation_id=c.id AND mine.user_id=?
+ JOIN members peer ON peer.conversation_id=c.id AND peer.user_id<>?
+ JOIN users u ON u.id=peer.user_id
+ LEFT JOIN messages m ON m.id=(SELECT id FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1)
+ ORDER BY COALESCE(m.created_at,c.created_at) DESC\`).all(req.user.id,req.user.id);
+ res.json({conversations:rows.map(r=>({id:r.id,createdAt:r.created_at,peer:{id:r.other_id,username:r.username,displayName:r.display_name,avatar:r.avatar},lastMessage:r.message_id?{type:r.type,body:r.body,fileUrl:r.file_url,createdAt:r.message_time,senderId:r.sender_id}:null}))});
+});
+function isMember(conversationId,userId){return !!db.prepare('SELECT 1 FROM members WHERE conversation_id=? AND user_id=?').get(conversationId,userId);}
+app.get('/api/conversations/:id/messages',auth,(req,res)=>{
+ if(!isMember(req.params.id,req.user.id)) return res.status(403).json({error:'Нет доступа'});
+ const before=String(req.query.before||'9999-12-31T23:59:59.999Z');
+ const messages=db.prepare(\`SELECT m.id,m.sender_id,m.type,m.body,m.file_url,m.duration,m.created_at,u.username,u.display_name FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? AND m.created_at<? ORDER BY m.created_at DESC LIMIT 60\`).all(req.params.id,before).reverse();
+ res.json({messages:messages.map(formatMessage)});
+});
+function formatMessage(m){return {id:m.id,senderId:m.sender_id,type:m.type,body:m.body,fileUrl:m.file_url,duration:m.duration,createdAt:m.created_at,sender:{username:m.username,displayName:m.display_name}};}
+const uploadDir=path.join(DATA,'uploads');fs.mkdirSync(uploadDir,{recursive:true});
+const storage=multer.diskStorage({destination:uploadDir,filename:(req,file,cb)=>cb(null,uid()+path.extname(file.originalname).toLowerCase())});
+const upload=multer({storage,limits:{fileSize:12*1024*1024},fileFilter:(req,file,cb)=>cb(null,/^(audio\/(webm|ogg|mp4|mpeg|wav|aac)|image\/(jpeg|png|webp|gif))$/.test(file.mimetype))});
+app.post('/api/upload',auth,upload.single('file'),(req,res)=>{
+ if(!req.file)return res.status(400).json({error:'Поддерживаются аудио и изображения до 12 МБ'});
+ res.json({url:'/media/'+req.file.filename,mime:req.file.mimetype,size:req.file.size});
+});
+app.use('/media',express.static(uploadDir,{maxAge:'7d',immutable:true}));
+io.use((socket,next)=>{try{const p=jwt.verify(socket.handshake.auth?.token,SECRET,{issuer:'nifort-messenger'});const u=db.prepare('SELECT id,username,display_name,avatar FROM users WHERE id=?').get(p.sub);if(!u)return next(new Error('unauthorized'));socket.user=u;next();}catch{next(new Error('unauthorized'));}});
+io.on('connection',socket=>{
+ socket.join('user:'+socket.user.id);
+ socket.on('conversation:join',id=>{if(typeof id==='string'&&isMember(id,socket.user.id))socket.join('conversation:'+id);});
+ socket.on('message:send',data=>{
+  if(!data||typeof data.conversationId!=='string'||!isMember(data.conversationId,socket.user.id))return;
+  const type=data.type==='voice'?'voice':'text';
+  const body=type==='text'?String(data.body||'').trim().slice(0,4000):null;
+  const fileUrl=type==='voice'&&typeof data.fileUrl==='string'&&data.fileUrl.startsWith('/media/')?data.fileUrl:null;
+  if(type==='text'&&!body||type==='voice'&&!fileUrl)return;
+  const m={id:uid(),conversation_id:data.conversationId,sender_id:socket.user.id,type,body,file_url:fileUrl,duration:Math.min(600,Math.max(0,Number(data.duration)||0)),created_at:now()};
+  db.prepare('INSERT INTO messages(id,conversation_id,sender_id,type,body,file_url,duration,created_at) VALUES(@id,@conversation_id,@sender_id,@type,@body,@file_url,@duration,@created_at)').run(m);
+  const out=formatMessage({...m,username:socket.user.username,display_name:socket.user.display_name});
+  io.to('conversation:'+data.conversationId).emit('message:new',out);
+  const peers=db.prepare('SELECT user_id FROM members WHERE conversation_id=? AND user_id<>?').all(data.conversationId,socket.user.id);
+  peers.forEach(p=>io.to('user:'+p.user_id).emit('conversation:update',{conversationId:data.conversationId,message:out}));
+ });
+ socket.on('typing',data=>{if(data&&isMember(data.conversationId,socket.user.id))socket.to('conversation:'+data.conversationId).emit('typing',{conversationId:data.conversationId,userId:socket.user.id});});
+});
+app.get('*',(req,res)=>res.sendFile(path.join(ROOT,'public','index.html')));
+server.listen(PORT,HOST,()=>console.log('Nifort Messenger listening on http://'+HOST+':'+PORT));
+process.on('SIGINT',()=>{db.close();server.close(()=>process.exit(0));});
