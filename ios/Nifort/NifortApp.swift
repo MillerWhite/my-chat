@@ -1,0 +1,190 @@
+import SwiftUI
+
+@main
+struct NifortApp: App {
+    @StateObject private var model = MessengerModel()
+    var body: some Scene {
+        WindowGroup { RootView().environmentObject(model).preferredColorScheme(.dark) }
+    }
+}
+
+@MainActor final class MessengerModel: ObservableObject {
+    @Published var phone = ""
+    @Published var code = ""
+    @Published var displayName = ""
+    @Published var debugCode: String?
+    @Published var token: String? = UserDefaults.standard.string(forKey: "token")
+    @Published var conversations: [Conversation] = []
+    @Published var messages: [Message] = []
+    @Published var selected: Conversation?
+    @Published var draft = ""
+    @Published var error: String?
+    @Published var waitingForCode = false
+    private let base = URL(string: "https://YOUR-MESSENGER-SERVER.example")!
+
+    func requestCode() async {
+        do {
+            let result: CodeResponse = try await request("/api/auth/request-code", body: ["phone": phone])
+            debugCode = result.debugCode
+            waitingForCode = true
+            error = nil
+        } catch { self.error = error.localizedDescription }
+    }
+    func verifyCode() async {
+        do {
+            let result: AuthResponse = try await request("/api/auth/verify-code", body: ["phone": phone, "code": code, "displayName": displayName])
+            token = result.token; UserDefaults.standard.set(result.token, forKey: "token")
+            error = nil; await refresh()
+        } catch { self.error = error.localizedDescription }
+    }
+    func logout() { token = nil; selected = nil; messages = []; conversations = []; UserDefaults.standard.removeObject(forKey: "token") }
+    func refresh() async {
+        guard token != nil else { return }
+        do {
+            let result: ConversationsResponse = try await request("/api/conversations")
+            conversations = result.conversations
+            if let selected { await loadMessages(for: selected) }
+        } catch { self.error = error.localizedDescription }
+    }
+    func open(_ item: Conversation) async { selected = item; await loadMessages(for: item) }
+    func loadMessages(for item: Conversation) async {
+        do { let result: MessagesResponse = try await request("/api/conversations/\(item.id)/messages"); messages = result.messages }
+        catch { self.error = error.localizedDescription }
+    }
+    func send() async {
+        guard let selected, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let text = draft; draft = ""
+        do {
+            try await requestVoid("/api/messages", body: ["conversationId": selected.id, "type": "text", "body": text])
+            await refresh()
+        } catch { self.error = error.localizedDescription; draft = text }
+    }
+    func startChat(username: String) async {
+        do {
+            let found: UsersResponse = try await request("/api/users/search?q=\(username.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? username)")
+            guard let user = found.users.first else { throw APIError.message("Пользователь не найден") }
+            let created: NewConversationResponse = try await request("/api/conversations", body: ["userId": user.id])
+            await refresh()
+            if let item = conversations.first(where: { $0.id == created.conversationId }) { await open(item) }
+        } catch { self.error = error.localizedDescription }
+    }
+    private func request<T: Decodable>(_ path: String, body: [String: String]? = nil) async throws -> T {
+        var req = URLRequest(url: base.appending(path: path))
+        req.httpMethod = body == nil ? "GET" : "POST"
+        if let body { req.httpBody = try JSONSerialization.data(withJSONObject: body); req.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        let (data, response) = try await URLSession.shared.data(for: req)
+        guard (response as? HTTPURLResponse)?.statusCode ?? 500 < 300 else {
+            let payload = try? JSONDecoder().decode(ErrorResponse.self, from: data)
+            throw APIError.message(payload?.error ?? "Ошибка соединения")
+        }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+    private func requestVoid(_ path: String, body: [String: String]) async throws {
+        var req = URLRequest(url: base.appending(path: path)); req.httpMethod = "POST"
+        req.httpBody = try JSONSerialization.data(withJSONObject: body); req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        let (_, response) = try await URLSession.shared.data(for: req)
+        guard (response as? HTTPURLResponse)?.statusCode ?? 500 < 300 else { throw APIError.message("Не удалось отправить сообщение") }
+    }
+}
+
+struct RootView: View {
+    @EnvironmentObject var model: MessengerModel
+    var body: some View {
+        ZStack {
+            Color(red: 0.025, green: 0.03, blue: 0.04).ignoresSafeArea()
+            if model.token == nil { AuthView() } else { ChatHomeView() }
+        }
+        .task { if model.token != nil { await model.refresh(); while !Task.isCancelled { try? await Task.sleep(for: .seconds(3)); await model.refresh() } } }
+        .alert("nifort", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) { Button("OK") { model.error = nil } } message: { Text(model.error ?? "") }
+    }
+}
+struct AuthView: View {
+    @EnvironmentObject var m: MessengerModel
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Spacer()
+            Text("nifort.").font(.system(size: 42, weight: .black, design: .rounded)).foregroundStyle(.white)
+            Text("Твоя связь без границ").font(.title2.bold())
+            Text("Личный мессенджер нового поколения").foregroundStyle(.white.opacity(0.55))
+            if !m.waitingForCode {
+                TextField("+7 999 123-45-67", text: $m.phone).keyboardType(.phonePad).textContentType(.telephoneNumber).fieldStyle()
+                TextField("Как тебя называть", text: $m.displayName).fieldStyle()
+                Button { Task { await m.requestCode() } } label: { Label("Получить код", systemImage: "arrow.right").frame(maxWidth: .infinity) }.buttonStyle(GlowButton())
+            } else {
+                Text("Код отправлен на \(m.phone)").foregroundStyle(.white.opacity(0.6))
+                TextField("123456", text: $m.code).keyboardType(.numberPad).textContentType(.oneTimeCode).fieldStyle()
+                if let debug = m.debugCode { Text("Тестовый код: \(debug)").foregroundStyle(.mint) }
+                Button { Task { await m.verifyCode() } } label: { Text("Продолжить").frame(maxWidth: .infinity) }.buttonStyle(GlowButton())
+            }
+            Spacer()
+            Text("Защищённое подключение • nifort").font(.caption).foregroundStyle(.white.opacity(0.3))
+        }.padding(28)
+    }
+}
+struct ChatHomeView: View {
+    @EnvironmentObject var m: MessengerModel
+    @State private var showNew = false
+    var body: some View {
+        NavigationSplitView {
+            VStack(spacing: 0) {
+                HStack { Text("nifort.").font(.largeTitle.bold()); Spacer(); Button { showNew = true } label: { Image(systemName: "plus.circle.fill").font(.title2).foregroundStyle(.mint) } }
+                    .padding()
+                List(m.conversations) { c in
+                    Button { Task { await m.open(c) } } label: {
+                        HStack(spacing: 12) {
+                            Circle().fill(LinearGradient(colors: [.mint.opacity(0.8), .blue.opacity(0.35)], startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 44,height: 44).overlay(Text(String(c.peer.displayName.prefix(1))).font(.headline).foregroundStyle(.black))
+                            VStack(alignment: .leading) { Text(c.peer.displayName).foregroundStyle(.white); Text(c.lastMessage?.body ?? "Начните общение").font(.caption).foregroundStyle(.white.opacity(0.45)).lineLimit(1) }
+                        }.padding(.vertical, 4)
+                    }.listRowBackground(Color.white.opacity(0.04))
+                }.scrollContentBackground(.hidden)
+                Button("Выйти из аккаунта", role: .destructive) { m.logout() }.padding()
+            }.background(Color.black)
+            .sheet(isPresented: $showNew) { NewChatView() }
+        } detail: {
+            if let c = m.selected { ConversationView(conversation: c) } else { ContentUnavailableView("Твоя связь без границ", systemImage: "bubble.left.and.bubble.right", description: Text("Выбери диалог или начни новый")) }
+        }
+    }
+}
+struct ConversationView: View {
+    @EnvironmentObject var m: MessengerModel
+    let conversation: Conversation
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack { Text(conversation.peer.displayName).font(.headline); Spacer(); Circle().fill(.mint).frame(width: 7,height: 7); Text("NIFORT NETWORK").font(.caption2).foregroundStyle(.mint) }.padding()
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    ForEach(m.messages) { msg in
+                        HStack { if msg.senderId == m.currentUserId { Spacer() }; Text(msg.body ?? (msg.type == "voice" ? "Голосовое сообщение" : "")).padding(13).background(msg.senderId == m.currentUserId ? Color.mint.opacity(0.2) : Color.white.opacity(0.08)).clipShape(RoundedRectangle(cornerRadius: 18)); if msg.senderId != m.currentUserId { Spacer() } }
+                    }
+                }.padding()
+            }
+            HStack { TextField("Сообщение…", text: $m.draft).fieldStyle(); Button { Task { await m.send() } } label: { Image(systemName: "arrow.up").font(.headline).frame(width: 46,height: 46).background(.mint).foregroundStyle(.black).clipShape(Circle()) } }.padding()
+        }.background(Color(red: 0.04, green: 0.05, blue: 0.06))
+    }
+}
+struct NewChatView: View {
+    @EnvironmentObject var m: MessengerModel
+    @Environment(\.dismiss) var dismiss
+    @State private var username = ""
+    var body: some View { NavigationStack { Form { TextField("Логин пользователя", text: $username); Button("Начать диалог") { Task { await m.startChat(username: username); dismiss() } } }.navigationTitle("Новый диалог").toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Готово") { dismiss() } } } }.preferredColorScheme(.dark) }
+}
+struct GlowButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label.padding(16).background(LinearGradient(colors: [.mint, Color(red: 0.55, green: 0.95, blue: 0.65)], startPoint: .leading, endPoint: .trailing)).foregroundStyle(.black).fontWeight(.bold).clipShape(RoundedRectangle(cornerRadius: 16)).scaleEffect(configuration.isPressed ? 0.98 : 1).shadow(color: .mint.opacity(0.2), radius: 18) }
+}
+struct Conversation: Decodable, Identifiable { let id: String; let peer: Peer; let lastMessage: LastMessage? }
+struct Peer: Decodable { let id: String; let username: String; let displayName: String }
+struct LastMessage: Decodable { let type: String; let body: String?; let createdAt: String }
+struct Message: Decodable, Identifiable { let id: String; let senderId: String; let type: String; let body: String? }
+struct User: Decodable { let id: String; let username: String; let displayName: String }
+struct ConversationsResponse: Decodable { let conversations: [Conversation] }
+struct MessagesResponse: Decodable { let messages: [Message] }
+struct UsersResponse: Decodable { let users: [User] }
+struct NewConversationResponse: Decodable { let conversationId: String }
+struct AuthResponse: Decodable { let token: String; let user: User }
+struct CodeResponse: Decodable { let ok: Bool; let debugCode: String? }
+struct ErrorResponse: Decodable { let error: String }
+enum APIError: LocalizedError { case message(String); var errorDescription: String? { if case .message(let s) = self { return s }; return nil } }
+extension MessengerModel { var currentUserId: String { UserDefaults.standard.string(forKey: "user_id") ?? "" } }
+extension View { func fieldStyle() -> some View { self.padding(15).background(Color.white.opacity(0.07)).clipShape(RoundedRectangle(cornerRadius: 14)).overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.08))) } }
