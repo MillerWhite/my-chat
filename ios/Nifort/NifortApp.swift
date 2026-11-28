@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 
 @main
 struct NifortApp: App {
@@ -20,6 +21,10 @@ struct NifortApp: App {
     @Published var draft = ""
     @Published var error: String?
     @Published var waitingForCode = false
+    @Published var isRecording = false
+    private var recorder: AVAudioRecorder?
+    private var recordStarted: Date?
+    private var player: AVPlayer?
     private let base = URL(string: "https://YOUR-MESSENGER-SERVER.example")!
 
     func requestCode() async {
@@ -36,6 +41,59 @@ struct NifortApp: App {
             token = result.token; UserDefaults.standard.set(result.token, forKey: "token"); UserDefaults.standard.set(result.user.id, forKey: "user_id")
             error = nil; await refresh()
         } catch { self.error = error.localizedDescription }
+    }
+    func startVoiceRecording() async {
+        let granted = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            AVAudioSession.sharedInstance().requestRecordPermission { continuation.resume(returning: $0) }
+        }
+        guard granted else { error = "Разрешите доступ к микрофону в настройках iPhone"; return }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
+            try session.setActive(true)
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("nifort-\(UUID().uuidString).m4a")
+            let settings: [String: Any] = [AVFormatIDKey: Int(kAudioFormatMPEG4AAC), AVSampleRateKey: 44100, AVNumberOfChannelsKey: 1, AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue]
+            recorder = try AVAudioRecorder(url: url, settings: settings)
+            recorder?.record()
+            recordStarted = Date()
+            isRecording = true
+            error = nil
+        } catch { self.error = error.localizedDescription }
+    }
+    func stopVoiceRecording() async {
+        guard let recorder else { return }
+        let duration = Date().timeIntervalSince(recordStarted ?? Date())
+        let file = recorder.url
+        recorder.stop()
+        self.recorder = nil
+        isRecording = false
+        do {
+            let uploaded = try await uploadVoice(file)
+            guard let selected else { throw APIError.message("Откройте диалог перед записью") }
+            try await requestVoid("/api/messages", body: ["conversationId": selected.id, "type": "voice", "fileUrl": uploaded.url, "duration": String(duration)])
+            try? FileManager.default.removeItem(at: file)
+            await refresh()
+        } catch { self.error = error.localizedDescription }
+    }
+    private func uploadVoice(_ file: URL) async throws -> UploadResponse {
+        let boundary = "nifort-\(UUID().uuidString)"
+        var req = URLRequest(url: URL(string: "/api/upload", relativeTo: base)!.absoluteURL)
+        req.httpMethod = "POST"
+        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        var body = Data()
+        body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.m4a\"\r\nContent-Type: audio/mp4\r\n\r\n".data(using: .utf8)!)
+        body.append(try Data(contentsOf: file))
+        body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
+        req.httpBody = body
+        let (data, response) = try await URLSession.shared.data(for: req)
+        guard ((response as? HTTPURLResponse)?.statusCode ?? 500) < 300 else { throw APIError.message("Не удалось загрузить голосовое сообщение") }
+        return try JSONDecoder().decode(UploadResponse.self, from: data)
+    }
+    func play(_ message: Message) {
+        guard let path = message.fileUrl, let url = URL(string: path, relativeTo: base)?.absoluteURL else { return }
+        player = AVPlayer(url: url)
+        player?.play()
     }
     func logout() { token = nil; selected = nil; messages = []; conversations = []; UserDefaults.standard.removeObject(forKey: "token") }
     func refresh() async {
@@ -156,11 +214,11 @@ struct ConversationView: View {
             ScrollView {
                 LazyVStack(spacing: 10) {
                     ForEach(m.messages) { msg in
-                        HStack { if msg.senderId == m.currentUserId { Spacer() }; Text(msg.body ?? (msg.type == "voice" ? "Голосовое сообщение" : "")).padding(13).background(msg.senderId == m.currentUserId ? Color.mint.opacity(0.2) : Color.white.opacity(0.08)).clipShape(RoundedRectangle(cornerRadius: 18)); if msg.senderId != m.currentUserId { Spacer() } }
+                        HStack { if msg.senderId == m.currentUserId { Spacer() }; Group { if msg.type == "voice" { Button { m.play(msg) } label: { Label("Голосовое · \(Int(msg.duration ?? 0)) сек", systemImage: "waveform") }.foregroundStyle(.white) } else { Text(msg.body ?? "").foregroundStyle(.white) } }.padding(13).background(msg.senderId == m.currentUserId ? Color.mint.opacity(0.2) : Color.white.opacity(0.08)).clipShape(RoundedRectangle(cornerRadius: 18)); if msg.senderId != m.currentUserId { Spacer() } }
                     }
                 }.padding()
             }
-            HStack { TextField("Сообщение…", text: $m.draft).fieldStyle(); Button { Task { await m.send() } } label: { Image(systemName: "arrow.up").font(.headline).frame(width: 46,height: 46).background(.mint).foregroundStyle(.black).clipShape(Circle()) } }.padding()
+            HStack { Button { Task { if m.isRecording { await m.stopVoiceRecording() } else { await m.startVoiceRecording() } } } label: { Image(systemName: m.isRecording ? "stop.fill" : "mic.fill").frame(width: 44,height: 44).background(m.isRecording ? Color.red : Color.white.opacity(0.1)).foregroundStyle(.white).clipShape(Circle()) }; TextField(m.isRecording ? "Идёт запись…" : "Сообщение…", text: $m.draft).fieldStyle(); Button { Task { await m.send() } } label: { Image(systemName: "arrow.up").font(.headline).frame(width: 46,height: 46).background(.mint).foregroundStyle(.black).clipShape(Circle()) } }.padding()
         }.background(Color(red: 0.04, green: 0.05, blue: 0.06))
     }
 }
@@ -176,7 +234,7 @@ struct GlowButton: ButtonStyle {
 struct Conversation: Decodable, Identifiable { let id: String; let peer: Peer; let lastMessage: LastMessage? }
 struct Peer: Decodable { let id: String; let username: String; let displayName: String }
 struct LastMessage: Decodable { let type: String; let body: String?; let createdAt: String }
-struct Message: Decodable, Identifiable { let id: String; let senderId: String; let type: String; let body: String? }
+struct Message: Decodable, Identifiable { let id: String; let senderId: String; let type: String; let body: String?; let fileUrl: String?; let duration: Double? }
 struct User: Decodable { let id: String; let username: String; let displayName: String }
 struct ConversationsResponse: Decodable { let conversations: [Conversation] }
 struct MessagesResponse: Decodable { let messages: [Message] }
@@ -185,6 +243,7 @@ struct NewConversationResponse: Decodable { let conversationId: String }
 struct AuthResponse: Decodable { let token: String; let user: User }
 struct CodeResponse: Decodable { let ok: Bool; let debugCode: String? }
 struct ErrorResponse: Decodable { let error: String }
+struct UploadResponse: Decodable { let url: String; let mime: String; let size: Int }
 enum APIError: LocalizedError { case message(String); var errorDescription: String? { if case .message(let s) = self { return s }; return nil } }
 extension MessengerModel { var currentUserId: String { UserDefaults.standard.string(forKey: "user_id") ?? "" } }
 extension View { func fieldStyle() -> some View { self.padding(15).background(Color.white.opacity(0.07)).clipShape(RoundedRectangle(cornerRadius: 14)).overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.08))) } }
