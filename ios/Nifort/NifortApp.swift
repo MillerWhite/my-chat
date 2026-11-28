@@ -191,7 +191,7 @@ struct RootView: View {
         .alert("nifort.", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("Понятно", role: .cancel) { model.error = nil }
         } message: { Text(model.error ?? "") }
-        .tint(Color(red: 0.70, green: 0.92, blue: 0.82))
+        .tint(Color(red: 0.82, green: 0.85, blue: 0.90))
     }
 }
 
@@ -203,11 +203,11 @@ struct PremiumBackdrop: View {
                 ZStack {
                     Color(red: 0.025, green: 0.035, blue: 0.045)
                     Circle()
-                        .fill(RadialGradient(colors: [Color(red: 0.22, green: 0.48, blue: 0.39).opacity(0.24), .clear], center: .center, startRadius: 2, endRadius: 310))
+                        .fill(RadialGradient(colors: [Color(red: 0.70, green: 0.75, blue: 0.84).opacity(0.16), .clear], center: .center, startRadius: 2, endRadius: 310))
                         .frame(width: 620, height: 620)
                         .position(x: proxy.size.width * (0.18 + 0.035 * sin(t * 0.18)), y: proxy.size.height * 0.18)
                     Circle()
-                        .fill(RadialGradient(colors: [Color(red: 0.25, green: 0.35, blue: 0.54).opacity(0.16), .clear], center: .center, startRadius: 2, endRadius: 280))
+                        .fill(RadialGradient(colors: [Color(red: 0.43, green: 0.47, blue: 0.55).opacity(0.12), .clear], center: .center, startRadius: 2, endRadius: 280))
                         .frame(width: 560, height: 560)
                         .position(x: proxy.size.width * (0.86 + 0.025 * cos(t * 0.14)), y: proxy.size.height * 0.88)
                 }
@@ -235,12 +235,12 @@ struct AccentButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: compact ? 14 : 16, weight: .semibold, design: .rounded))
-            .foregroundStyle(Color(red: 0.035, green: 0.075, blue: 0.06))
+            .foregroundStyle(Color(red: 0.045, green: 0.05, blue: 0.06))
             .padding(.horizontal, compact ? 15 : 19)
             .padding(.vertical, compact ? 11 : 15)
-            .background(LinearGradient(colors: [Color(red: 0.76, green: 0.96, blue: 0.86), Color(red: 0.48, green: 0.79, blue: 0.68)], startPoint: .topLeading, endPoint: .bottomTrailing))
+            .background(LinearGradient(colors: [Color(red: 0.97, green: 0.98, blue: 1.0), Color(red: 0.63, green: 0.67, blue: 0.74)], startPoint: .topLeading, endPoint: .bottomTrailing))
             .clipShape(RoundedRectangle(cornerRadius: compact ? 14 : 17, style: .continuous))
-            .shadow(color: Color.mint.opacity(configuration.isPressed ? 0.08 : 0.20), radius: configuration.isPressed ? 7 : 18, x: 0, y: 7)
+            .shadow(color: Color.white.opacity(configuration.isPressed ? 0.06 : 0.15), radius: configuration.isPressed ? 7 : 18, x: 0, y: 7)
             .scaleEffect(configuration.isPressed ? 0.965 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 0.62), value: configuration.isPressed)
     }
@@ -264,14 +264,14 @@ struct AvatarView: View {
     var size: CGFloat = 48
     var body: some View {
         ZStack {
-            Circle().fill(LinearGradient(colors: [Color(red: 0.72, green: 0.93, blue: 0.82), Color(red: 0.25, green: 0.47, blue: 0.43), Color(red: 0.22, green: 0.29, blue: 0.42)], startPoint: .topLeading, endPoint: .bottomTrailing))
+            Circle().fill(LinearGradient(colors: [Color(red: 0.94, green: 0.95, blue: 0.98), Color(red: 0.55, green: 0.59, blue: 0.66), Color(red: 0.22, green: 0.24, blue: 0.29)], startPoint: .topLeading, endPoint: .bottomTrailing))
             Text(String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased())
                 .font(.system(size: size * 0.38, weight: .bold, design: .rounded))
-                .foregroundStyle(Color(red: 0.035, green: 0.075, blue: 0.065))
+                .foregroundStyle(Color(red: 0.035, green: 0.04, blue: 0.05))
         }
         .frame(width: size, height: size)
         .overlay(Circle().stroke(.white.opacity(0.18), lineWidth: 1))
-        .shadow(color: .mint.opacity(0.13), radius: 12, x: 0, y: 5)
+        .shadow(color: .white.opacity(0.10), radius: 12, x: 0, y: 5)
     }
 }
 
