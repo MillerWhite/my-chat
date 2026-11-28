@@ -7,6 +7,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
+using System.Diagnostics;
+using NAudio.Wave;
 
 namespace Nifort;
 public partial class MainWindow : Window {
@@ -17,6 +19,11 @@ public partial class MainWindow : Window {
     private readonly ObservableCollection<Conversation> chats = new();
     private readonly ObservableCollection<Message> messages = new();
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(3) };
+    private WaveInEvent? recorder;
+    private WaveFileWriter? writer;
+    private Stopwatch? recordingClock;
+    private string? recordingPath;
+    private readonly MediaPlayer mediaPlayer = new();
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
     public MainWindow() { InitializeComponent(); ChatList.ItemsSource=chats; MessageList.ItemsSource=messages; timer.Tick += async (_,_) => await RefreshAsync(); }
     private async Task<T> Get<T>(string path) { using var req=new HttpRequestMessage(HttpMethod.Get,Api+path); if(token!=null) req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token); using var res=await Http.SendAsync(req); var body=await res.Content.ReadAsStringAsync(); if(!res.IsSuccessStatusCode) throw new Exception(body); return JsonSerializer.Deserialize<T>(body,Json)!; }
@@ -38,7 +45,8 @@ public record User(string Id,string Username,string DisplayName);
 public record Peer(string Id,string Username,string DisplayName);
 public record LastMessage(string Type,string? Body,string CreatedAt);
 public record Conversation(string Id,Peer Peer,LastMessage? LastMessage){public string Preview=>LastMessage?.Body??"Начните общение";}
-public record Message(string Id,string SenderId,string Type,string? Body);
+public record Message(string Id,string SenderId,string Type,string? Body,string? FileUrl,double? Duration){public string DisplayBody=>Type=="voice"?$"Голосовое сообщение · {Math.Round(Duration??0)} сек":Body??"";public bool HasVoice=>Type=="voice"&&!string.IsNullOrEmpty(FileUrl);}
+public record UploadResult(string Url,string Mime,int Size);
 public record ConversationsResult(List<Conversation> Conversations);
 public record MessagesResult(List<Message> Messages);
 public record UsersResult(List<User> Users);
