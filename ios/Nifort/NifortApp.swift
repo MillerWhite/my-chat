@@ -11,10 +11,10 @@ struct NifortApp: App {
 }
 
 @MainActor final class MessengerModel: ObservableObject {
-    @Published var phone = ""
-    @Published var code = ""
+    @Published var username = ""
+    @Published var password = ""
     @Published var displayName = ""
-    @Published var debugCode: String?
+    @Published var isRegistering = true
     @Published var token: String? = Keychain.load("token")
     @Published var conversations: [Conversation] = []
     @Published var messages: [Message] = []
@@ -28,19 +28,18 @@ struct NifortApp: App {
     private var player: AVPlayer?
     private let base = URL(string: "https://YOUR-MESSENGER-SERVER.example")!
 
-    func requestCode() async {
+    func authenticate() async {
         do {
-            let result: CodeResponse = try await request("/api/auth/request-code", body: ["phone": phone])
-            debugCode = result.debugCode
-            waitingForCode = true
+            let path = isRegistering ? "/api/register" : "/api/login"
+            var payload = ["username": username.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), "password": password]
+            if isRegistering { payload["displayName"] = displayName }
+            let result: AuthResponse = try await request(path, body: payload)
+            token = result.token
+            Keychain.save(result.token, forKey: "token")
+            UserDefaults.standard.set(result.user.id, forKey: "user_id")
+            password = ""
             error = nil
-        } catch { self.error = error.localizedDescription }
-    }
-    func verifyCode() async {
-        do {
-            let result: AuthResponse = try await request("/api/auth/verify-code", body: ["phone": phone, "code": code, "displayName": displayName])
-            token = result.token; Keychain.save(result.token, forKey: "token"); UserDefaults.standard.set(result.user.id, forKey: "user_id")
-            error = nil; await refresh()
+            await refresh()
         } catch { self.error = error.localizedDescription }
     }
     func startVoiceRecording() async {
@@ -166,20 +165,31 @@ struct AuthView: View {
             Spacer()
             Text("nifort.").font(.system(size: 42, weight: .black, design: .rounded)).foregroundStyle(.white)
             Text("Твоя связь без границ").font(.title2.bold())
-            Text("Личный мессенджер нового поколения").foregroundStyle(.white.opacity(0.55))
-            if !m.waitingForCode {
-                TextField("+7 999 123-45-67", text: $m.phone).keyboardType(.phonePad).textContentType(.telephoneNumber).fieldStyle()
-                TextField("Как тебя называть", text: $m.displayName).fieldStyle()
-                Button { Task { await m.requestCode() } } label: { Label("Получить код", systemImage: "arrow.right").frame(maxWidth: .infinity) }.buttonStyle(GlowButton())
-            } else {
-                Text("Код отправлен на \(m.phone)").foregroundStyle(.white.opacity(0.6))
-                TextField("123456", text: $m.code).keyboardType(.numberPad).textContentType(.oneTimeCode).fieldStyle()
-                if let debug = m.debugCode { Text("Тестовый код: \(debug)").foregroundStyle(.mint) }
-                Button { Task { await m.verifyCode() } } label: { Text("Продолжить").frame(maxWidth: .infinity) }.buttonStyle(GlowButton())
+            Text("Единый аккаунт для личных чатов, групп и каналов").foregroundStyle(.white.opacity(0.55))
+            HStack(spacing: 0) {
+                authTab("Создать аккаунт", selected: m.isRegistering) { m.isRegistering = true }
+                authTab("Войти", selected: !m.isRegistering) { m.isRegistering = false }
+            }.padding(4).background(.white.opacity(0.07)).clipShape(RoundedRectangle(cornerRadius: 14))
+            if m.isRegistering {
+                TextField("Имя в nifort.", text: $m.displayName).fieldStyle()
             }
+            TextField("@username", text: $m.username)
+                .textInputAutocapitalization(.never).autocorrectionDisabled().fieldStyle()
+            SecureField("Пароль (от 8 символов)", text: $m.password).fieldStyle()
+            Button { Task { await m.authenticate() } } label: {
+                Label(m.isRegistering ? "Создать аккаунт" : "Войти в nifort.", systemImage: "arrow.right")
+                    .frame(maxWidth: .infinity)
+            }.buttonStyle(GlowButton())
             Spacer()
-            Text("Защищённое подключение • nifort").font(.caption).foregroundStyle(.white.opacity(0.3))
+            Text("Без SMS • Без номера телефона • nifort.").font(.caption).foregroundStyle(.white.opacity(0.3))
         }.padding(28)
+    }
+    private func authTab(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(selected ? .black : .white.opacity(0.65))
+                .frame(maxWidth: .infinity).padding(.vertical, 11)
+                .background(selected ? Color.mint : Color.clear).clipShape(RoundedRectangle(cornerRadius: 10))
+        }.buttonStyle(.plain)
     }
 }
 struct ChatHomeView: View {
@@ -254,7 +264,6 @@ struct MessagesResponse: Decodable { let messages: [Message] }
 struct UsersResponse: Decodable { let users: [User] }
 struct NewConversationResponse: Decodable { let conversationId: String }
 struct AuthResponse: Decodable { let token: String; let user: User }
-struct CodeResponse: Decodable { let ok: Bool; let debugCode: String? }
 struct ErrorResponse: Decodable { let error: String }
 struct UploadResponse: Decodable { let url: String; let mime: String; let size: Int }
 enum APIError: LocalizedError { case message(String); var errorDescription: String? { if case .message(let s) = self { return s }; return nil } }
