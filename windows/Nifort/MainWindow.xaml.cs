@@ -37,7 +37,8 @@ public partial class MainWindow : Window {
         try {
             var username=UsernameInput.Text.Trim().ToLowerInvariant();
             var password=PasswordInput.Password;
-            var payload=register ? new { username, password, displayName=NameInput.Text.Trim() } : new { username, password, displayName=(string?)null };
+            var payload=new Dictionary<string,string> { ["username"]=username, ["password"]=password };
+            if(register) payload["displayName"]=NameInput.Text.Trim();
             var route=register?"/api/register":"/api/login";
             var r=await Post<AuthResult>(route,payload);
             token=r.Token; SaveSession(token); AuthOverlay.Visibility=Visibility.Collapsed;
