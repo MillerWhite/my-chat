@@ -275,7 +275,7 @@ app.post('/api/channels',auth,(req,res)=>{
 app.get('/api/channels',auth,(req,res)=>{
  const q=String(req.query.q||'').trim().replace(/^@/,'').slice(0,40);
  const rows=q.length>=2
-  ? db.prepare("SELECT c.id,c.username,c.title,c.description,c.is_public,(SELECT COUNT(*) FROM channel_members m WHERE m.channel_id=c.id) AS subscribers FROM channels c WHERE c.is_public=1 AND (c.username LIKE ? OR c.title LIKE ?) ORDER BY c.title LIMIT 40").all('%'+q+'%','%'+q+'%')
+  ? db.prepare("SELECT c.id,c.username,c.title,c.description,c.is_public AS isPublic,(SELECT COUNT(*) FROM channel_members m WHERE m.channel_id=c.id) AS subscribers FROM channels c WHERE c.is_public=1 AND (c.username LIKE ? OR c.title LIKE ?) ORDER BY c.title LIMIT 40").all('%'+q+'%','%'+q+'%')
   : db.prepare("SELECT c.id,c.username,c.title,c.description,c.is_public,(SELECT COUNT(*) FROM channel_members m WHERE m.channel_id=c.id) AS subscribers FROM channels c JOIN channel_members m ON m.channel_id=c.id AND m.user_id=? ORDER BY c.created_at DESC").all(req.user.id);
  res.json({channels:rows});
 });
