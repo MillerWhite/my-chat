@@ -116,7 +116,7 @@ app.get('/api/me',auth,(req,res)=>res.json({user:safeUser(req.user)}));
 app.get('/api/users/search',auth,(req,res)=>{
   const q=String(req.query.q||'').trim().replace(/^@/,'').slice(0,30);
   if(q.length<2) return res.json({users:[]});
-  const digits=q.replace(/\\D/g,'');
+  const digits=q.replace(/\D/g,'');
   const users=db.prepare("SELECT id,username,display_name,avatar FROM users WHERE id<>? AND (username LIKE ? OR display_name LIKE ? OR phone LIKE ?) LIMIT 15").all(req.user.id,'%'+q+'%','%'+q+'%','%'+digits+'%');
   res.json({users:users.map(safeUser)});
 });
