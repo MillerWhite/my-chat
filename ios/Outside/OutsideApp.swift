@@ -33,6 +33,11 @@ struct Listing: Codable, Identifiable {
     var district: String?
     var metro: String?
     var price_from: Int?
+    var hourly_rate: Int?
+    var two_hour_rate: Int?
+    var day_rate: Int?
+    var night_rate: Int?
+    var extras: [String]?
     var price_to: Int?
     var created_at: String?
     var is_active: Bool
@@ -93,6 +98,7 @@ final class OutsideModel: ObservableObject {
     @Published var searchText = ""
     @Published var selectedCategory = "Все"
     @Published var selectedTab = 0
+    @Published var favorites: Set<UUID> = Set((UserDefaults.standard.stringArray(forKey: "outside.favorites") ?? []).compactMap(UUID.init))
 
     private let base = (Bundle.main.object(forInfoDictionaryKey: "OUTSIDE_SUPABASE_URL") as? String ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
     private let apiKey = (Bundle.main.object(forInfoDictionaryKey: "OUTSIDE_SUPABASE_ANON_KEY") as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -187,6 +193,12 @@ final class OutsideModel: ObservableObject {
         myListings = []
     }
 
+    func toggleFavorite(_ item: Listing) {
+        if favorites.contains(item.id) { favorites.remove(item.id) } else { favorites.insert(item.id) }
+        UserDefaults.standard.set(favorites.map(\.uuidString), forKey: "outside.favorites")
+    }
+    var favoriteListings: [Listing] { listings.filter { favorites.contains($0.id) } }
+
     func loadListings() async {
         guard session != nil else { return }
         do {
@@ -198,7 +210,7 @@ final class OutsideModel: ObservableObject {
         } catch { self.error = error.localizedDescription }
     }
 
-    func createListing(title: String, description: String, category: String, city: String, district: String, metro: String, price: String) async {
+    func createListing(title: String, description: String, category: String, city: String, district: String, metro: String, price: String, hourly: String = "", twoHour: String = "", day: String = "", night: String = "", extrasText: String = "") async {
         let priceValue = price.isEmpty ? nil : Int(price)
         if !price.isEmpty && (priceValue == nil || priceValue! < 0) { error = "Укажите корректную цену."; return }
         let payload: [String: Any] = [
@@ -206,6 +218,11 @@ final class OutsideModel: ObservableObject {
             "district": district.isEmpty ? (NSNull() as Any) : (district as Any),
             "metro": metro.isEmpty ? (NSNull() as Any) : (metro as Any),
             "price_from": priceValue.map { $0 as Any } ?? (NSNull() as Any),
+            "hourly_rate": Int(hourly).map { $0 as Any } ?? (NSNull() as Any),
+            "two_hour_rate": Int(twoHour).map { $0 as Any } ?? (NSNull() as Any),
+            "day_rate": Int(day).map { $0 as Any } ?? (NSNull() as Any),
+            "night_rate": Int(night).map { $0 as Any } ?? (NSNull() as Any),
+            "extras": extrasText.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty },
             "is_active": true
         ]
         do {
@@ -341,8 +358,9 @@ struct MainView: View {
         TabView(selection: $model.selectedTab) {
             HomeView().tabItem { Label("Главная", systemImage: "house") }.tag(0)
             SearchView().tabItem { Label("Поиск", systemImage: "magnifyingglass") }.tag(1)
-            CreateListingView().tabItem { Label("Разместить", systemImage: "plus.circle") }.tag(2)
-            AccountView().tabItem { Label("Профиль", systemImage: "person.crop.circle") }.tag(3)
+            FavoritesView().tabItem { Label("Избранное", systemImage: "heart") }.tag(2)
+            CreateListingView().tabItem { Label("Разместить", systemImage: "plus.circle") }.tag(3)
+            AccountView().tabItem { Label("Профиль", systemImage: "person.crop.circle") }.tag(4)
         }.task {
             await model.loadListings()
             while !Task.isCancelled {
@@ -421,6 +439,7 @@ struct SearchView: View {
 }
 
 struct ListingCard: View {
+    @EnvironmentObject private var model: OutsideModel
     let item: Listing
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -430,7 +449,11 @@ struct ListingCard: View {
                     Text(item.category).font(.caption.weight(.medium)).foregroundStyle(OutsideStyle.silver)
                 }
                 Spacer()
-                if let price = item.price_from { Text("от \(price) ₽").font(.subheadline.bold()).foregroundStyle(OutsideStyle.silver) }
+                if let price = item.hourly_rate ?? item.price_from { Text("от \(price) ₽").font(.subheadline.bold()).foregroundStyle(OutsideStyle.silver) }
+                Button { model.toggleFavorite(item) } label: {
+                    Image(systemName: model.favorites.contains(item.id) ? "heart.fill" : "heart")
+                        .foregroundStyle(model.favorites.contains(item.id) ? .pink : OutsideStyle.muted)
+                }.buttonStyle(.plain)
             }
             Text(item.description).font(.subheadline).foregroundStyle(OutsideStyle.muted).lineLimit(3)
             HStack(spacing: 7) {
@@ -443,8 +466,27 @@ struct ListingCard: View {
     }
 }
 
+struct FavoritesView: View {
+    @EnvironmentObject private var model: OutsideModel
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(spacing: 12) {
+                    ForEach(model.favoriteListings) { ListingCard(item: $0) }
+                    if model.favoriteListings.isEmpty { EmptyState(title: "Пока пусто", subtitle: "Нажимайте на сердечко в карточках, чтобы сохранять предложения.") }
+                }.padding(18)
+            }.background(OutsideStyle.background).navigationTitle("Избранное").toolbarColorScheme(.dark, for: .navigationBar)
+        }
+    }
+}
+
 struct CreateListingView: View {
     @EnvironmentObject private var model: OutsideModel
+    @State private var hourly = ""
+    @State private var twoHour = ""
+    @State private var day = ""
+    @State private var night = ""
+    @State private var extras = ""
     @State private var title = ""
     @State private var description = ""
     @State private var category = "Красота"
@@ -466,14 +508,22 @@ struct CreateListingView: View {
                     TextField("Район", text: $district)
                     TextField("Ближайшее метро", text: $metro)
                 }
-                Section("Стоимость") {
-                    TextField("Цена от, ₽", text: $price).keyboardType(.numberPad)
+                Section("Тарифы, ₽") {
+                    TextField("За 1 час", text: $hourly).keyboardType(.numberPad)
+                    TextField("За 2 часа", text: $twoHour).keyboardType(.numberPad)
+                    TextField("За день", text: $day).keyboardType(.numberPad)
+                    TextField("За ночь", text: $night).keyboardType(.numberPad)
+                    TextField("Цена от (необязательно)", text: $price).keyboardType(.numberPad)
+                }
+                Section("Дополнительные платные опции") {
+                    TextField("Каждая опция с новой строки", text: $extras, axis: .vertical).lineLimit(3...7)
+                    Text("Указывайте стоимость и описание каждой дополнительной разрешённой услуги.").font(.caption).foregroundStyle(OutsideStyle.muted)
                 }
                 Section {
                     Text("Публикация появляется в каталоге сразу после отправки. Нарушающие правила материалы могут быть скрыты модерацией.")
                         .font(.footnote).foregroundStyle(OutsideStyle.muted)
                     Button("Опубликовать") {
-                        Task { await model.createListing(title: title, description: description, category: category, city: city, district: district, metro: metro, price: price) }
+                        Task { await model.createListing(title: title, description: description, category: category, city: city, district: district, metro: metro, price: price, hourly: hourly, twoHour: twoHour, day: day, night: night, extrasText: extras) }
                     }.disabled(title.trimmingCharacters(in: .whitespaces).count < 3 || description.trimmingCharacters(in: .whitespaces).count < 10 || city.isEmpty)
                 }
             }

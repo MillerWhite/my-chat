@@ -29,7 +29,7 @@ workflows:
         script: |
           set -e
           xcodebuild \
-            -project ios/OUTSIDE.xcodeproj \
+            -project OUTSIDE.xcodeproj \
             -scheme OUTSIDE \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
@@ -43,11 +43,11 @@ workflows:
           set -e
           APP_PATH="build/Build/Products/Release-iphoneos/OUTSIDE.app"
           test -d "$APP_PATH"
-          mkdir -p ipa/Payload
-          ditto "$APP_PATH" "ipa/Payload/OUTSIDE.app"
-          cd ipa
+          mkdir -p "$CM_BUILD_DIR/ipa/Payload"
+          ditto "$APP_PATH" "$CM_BUILD_DIR/ipa/Payload/OUTSIDE.app"
+          cd "$CM_BUILD_DIR/ipa"
           /usr/bin/zip -qry "$CM_BUILD_DIR/OUTSIDE-unsigned.ipa" Payload
     artifacts:
       - OUTSIDE-unsigned.ipa
       - /tmp/xcodebuild_logs/*.log
-      - build/Build/Products/Release-iphoneos/OUTSIDE.app
+      - ios/build/Build/Products/Release-iphoneos/OUTSIDE.app

@@ -17,7 +17,7 @@ jobs:
       - name: Build iOS Simulator app
         run: |
           xcodebuild \
-            -project ios/OUTSIDE.xcodeproj \
+            -project OUTSIDE.xcodeproj \
             -scheme OUTSIDE \
             -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \

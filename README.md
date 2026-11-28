@@ -49,3 +49,12 @@ Connect this repository and run the `outside-iphone-ipa` workflow. It generates 
 - Supabase free projects may pause after inactivity. Free tier limits and availability can change; check the current Supabase dashboard.
 - The initial MVP uses text-based location fields. A curated Moscow/Moscow Region district and metro dataset, image storage, favorites, admin tools, payments and richer filters are subsequent milestones.
 - Before public launch, add moderation workflows, content reporting, account deletion, privacy disclosures, data retention rules and abuse controls.
+
+
+## OUTSIDE MVP update
+- Favorites tab stored locally on the device
+- Separate price fields for one hour, two hours, day and night
+- Additional paid options on each listing
+- Run the appended migration in `supabase/schema.sql` before rebuilding.
+
+The app is intended only for lawful professional services. It does not support sexual-service listings or arrangements.

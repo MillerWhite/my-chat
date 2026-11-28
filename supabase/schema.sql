@@ -89,3 +89,11 @@ grant select, update on public.profiles to authenticated;
 
 -- Create invitation codes from the SQL Editor, not from the public client:
 -- insert into public.invitations(code, max_uses) values ('OUTSIDE-CHANGE-ME', 1);
+
+
+-- Additional OUTSIDE tariff fields (safe migration for an existing database)
+alter table public.listings add column if not exists hourly_rate integer check (hourly_rate is null or hourly_rate >= 0);
+alter table public.listings add column if not exists two_hour_rate integer check (two_hour_rate is null or two_hour_rate >= 0);
+alter table public.listings add column if not exists day_rate integer check (day_rate is null or day_rate >= 0);
+alter table public.listings add column if not exists night_rate integer check (night_rate is null or night_rate >= 0);
+alter table public.listings add column if not exists extras text[] not null default '{}';
