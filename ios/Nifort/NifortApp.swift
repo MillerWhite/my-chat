@@ -17,6 +17,9 @@ struct NifortApp: App {
     @Published var isRegistering = true
     @Published var token: String? = Keychain.load("token")
     @Published var conversations: [Conversation] = []
+    @Published var channels: [Channel] = []
+    @Published var selectedChannel: Channel?
+    @Published var channelMessages: [ChannelMessage] = []
     @Published var messages: [Message] = []
     @Published var selected: Conversation?
     @Published var draft = ""
@@ -260,12 +263,19 @@ struct AnimatedWaveform: View {
 struct GlowButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label.padding(16).background(LinearGradient(colors: [.mint, Color(red: 0.55, green: 0.95, blue: 0.65)], startPoint: .leading, endPoint: .trailing)).foregroundStyle(.black).fontWeight(.bold).clipShape(RoundedRectangle(cornerRadius: 16)).scaleEffect(configuration.isPressed ? 0.98 : 1).shadow(color: .mint.opacity(0.2), radius: 18) }
 }
-struct Conversation: Decodable, Identifiable { let id: String; let peer: Peer; let lastMessage: LastMessage? }
+struct Conversation: Decodable, Identifiable { let id: String; let kind: String?; let title: String?; let peer: Peer; let lastMessage: LastMessage? }
 struct Peer: Decodable { let id: String; let username: String; let displayName: String }
 struct LastMessage: Decodable { let type: String; let body: String?; let createdAt: String }
 struct Message: Decodable, Identifiable { let id: String; let senderId: String; let type: String; let body: String?; let fileUrl: String?; let duration: Double? }
 struct User: Decodable { let id: String; let username: String; let displayName: String; let nodeUrl: String?; let nodeId: String?; let remote: Bool? }
 struct ConversationsResponse: Decodable { let conversations: [Conversation] }
+struct Channel: Decodable, Identifiable { let id: String; let username: String?; let title: String; let description: String; let isPublic: Bool; let subscribers: Int }
+struct ChannelsResponse: Decodable { let channels: [Channel] }
+struct ChannelMessage: Decodable, Identifiable { let id: String; let body: String; let createdAt: String; let sender: ChannelSender }
+struct ChannelSender: Decodable { let id: String; let username: String; let displayName: String }
+struct ChannelMessagesResponse: Decodable { let messages: [ChannelMessage] }
+struct ChannelPublishResponse: Decodable { let message: ChannelMessage }
+struct Group: Decodable { let id: String; let title: String; let description: String; let createdAt: String }
 struct MessagesResponse: Decodable { let messages: [Message] }
 struct UsersResponse: Decodable { let users: [User] }
 struct NewConversationResponse: Decodable { let conversationId: String }
