@@ -5,8 +5,8 @@ This project uses one central API instance for the public iPhone and Windows cli
 ## 1. Create the API service
 
 1. In Bothost, create a new application from the GitHub repository `MillerWhite/my-chat`, branch `main`.
-2. Select the repository's Dockerfile for the build.
-3. Use a persistent volume mounted at `/app/data`. The Dockerfile and server are configured to store the SQLite database there.
+2. Select the repository's Dockerfile for the build. The Node application runs from `/usr/src/app` so a platform bind mount over `/app` cannot hide the installed dependencies.
+3. Use a persistent volume mounted at `/app/data`. The SQLite database, node identity and uploaded media are stored there.
 4. Expose the application port `3000` (or use the port assigned by the platform).
 
 ## 2. Set environment variables
