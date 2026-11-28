@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDisplayName</key>
+  <string>Nifort</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Nifort connects to the network node you choose to deliver chats and messages.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Nifort использует микрофон для записи голосовых сообщений.</string>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsLocalNetworking</key>
+    <true/>
+  </dict>
+</dict>
+</plist>
