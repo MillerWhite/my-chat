@@ -212,7 +212,7 @@ app.post('/api/conversations',auth,(req,res)=>{
   res.json({conversationId:id});
 });
 app.post('/api/conversations/remote',auth,(req,res)=>{
- const nodeUrl=String(req.body.nodeUrl||'').replace(/\\/$/,'');
+ const nodeUrl=String(req.body.nodeUrl||'').replace(/\/$/,'');
  const remoteUserId=String(req.body.remoteUserId||'');
  const username=String(req.body.username||'').trim();
  const displayName=String(req.body.displayName||username).trim();
