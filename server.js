@@ -49,10 +49,48 @@ app.use(express.json({ limit: '32kb' }));
 app.use('/api/', rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false }));
 // Native clients only. The HTTP server exposes API endpoints, not a browser messenger.
 app.get('/health',(req,res)=>res.json({ok:true,service:'nifort-api'}));
+app.get('/federation/v1/hello',(req,res)=>res.json({protocol:'nifort-federation/1',nodeId:NODE_ID,nodeUrl:NODE_URL||null}));
+app.get('/federation/v1/users/search',requireFederation,(req,res)=>{
+ const q=String(req.query.q||'').trim().replace(/^@/,'').slice(0,30);
+ if(q.length<2) return res.json({users:[]});
+ const users=db.prepare("SELECT id,username,display_name,avatar FROM users WHERE username LIKE ? OR display_name LIKE ? LIMIT 25").all('%'+q+'%','%'+q+'%');
+ res.json({users:users.map(u=>({id:u.id,username:u.username,displayName:u.display_name,avatar:u.avatar,nodeId:NODE_ID,nodeUrl:NODE_URL||null}))});
+});
+app.get('/api/network/status',auth,(req,res)=>{
+ const peers=db.prepare('SELECT url,node_id,last_seen,status FROM network_peers ORDER BY url').all();
+ res.json({node:{id:NODE_ID,url:NODE_URL||null,protocol:'nifort-federation/1'},federationEnabled:Boolean(FEDERATION_SECRET),peers});
+});
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: false }, maxHttpBufferSize: 1e6 });
 const uid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
+const nodeIdFile = path.join(DATA, 'node.id');
+const NODE_ID = fs.existsSync(nodeIdFile) ? fs.readFileSync(nodeIdFile,'utf8').trim() : uid();
+if (!fs.existsSync(nodeIdFile)) fs.writeFileSync(nodeIdFile, NODE_ID, {mode:0o600});
+const NODE_URL = String(process.env.NIFORT_NODE_URL || '').replace(/\\/$/,'');
+const FEDERATION_SECRET = process.env.NIFORT_FEDERATION_SECRET || '';
+const PEER_URLS = [...new Set(String(process.env.NIFORT_PEERS || '').split(',').map(v=>v.trim().replace(/\\/$/,'')).filter(v=>/^https?:\\/\\//i.test(v) && v!==NODE_URL))];
+for (const url of PEER_URLS) db.prepare("INSERT INTO network_peers(url,status) VALUES(?,'configured') ON CONFLICT(url) DO NOTHING").run(url);
+function federationSignature(pathname, timestamp) {
+ return crypto.createHmac('sha256',FEDERATION_SECRET).update(timestamp+'.'+pathname).digest('hex');
+}
+function requireFederation(req,res,next) {
+ if(!FEDERATION_SECRET) return res.status(503).json({error:'Federation is not configured on this node'});
+ const timestamp=String(req.header('x-nifort-time')||'');
+ const signature=String(req.header('x-nifort-signature')||'');
+ if(!/^\\d+$/.test(timestamp)||Math.abs(Date.now()-Number(timestamp))>5*60_000) return res.status(401).json({error:'Expired federation request'});
+ const expected=Buffer.from(federationSignature(req.originalUrl.split('?')[0],timestamp));
+ const supplied=Buffer.from(signature);
+ if(expected.length!==supplied.length||!crypto.timingSafeEqual(expected,supplied)) return res.status(401).json({error:'Invalid federation signature'});
+ next();
+}
+async function peerGet(base,pathname) {
+ const timestamp=String(Date.now());
+ const signature=federationSignature(pathname,timestamp);
+ const response=await fetch(base+pathname,{headers:{'x-nifort-time':timestamp,'x-nifort-signature':signature},signal:AbortSignal.timeout(3500)});
+ if(!response.ok) throw new Error('Peer returned '+response.status);
+ return response.json();
+}
 const tokenFor = user => jwt.sign({ sub: user.id }, SECRET, { expiresIn: '30d', issuer: 'nifort-messenger' });
 function auth(req,res,next) {
   try {
@@ -83,11 +121,23 @@ app.post('/api/login', rateLimit({windowMs:15*60_000,limit:15}), (req,res)=>{
   res.json({token:tokenFor(user),user:safeUser(user)});
 });
 app.get('/api/me',auth,(req,res)=>res.json({user:safeUser(req.user)}));
-app.get('/api/users/search',auth,(req,res)=>{
+app.get('/api/users/search',auth,async (req,res)=>{
   const q=String(req.query.q||'').trim().replace(/^@/,'').slice(0,30);
   if(q.length<2) return res.json({users:[]});
-  const users=db.prepare("SELECT id,username,display_name,avatar FROM users WHERE id<>? AND (username LIKE ? OR display_name LIKE ?) LIMIT 30").all(req.user.id,'%'+q+'%','%'+q+'%');
-  res.json({users:users.map(safeUser),scope:'this-node'});
+  const local=db.prepare("SELECT id,username,display_name,avatar FROM users WHERE id<>? AND (username LIKE ? OR display_name LIKE ?) LIMIT 30").all(req.user.id,'%'+q+'%','%'+q+'%');
+  const users=local.map(u=>({...safeUser(u),nodeId:NODE_ID,nodeUrl:NODE_URL||null,remote:false}));
+  if(FEDERATION_SECRET && PEER_URLS.length) {
+    const remote=await Promise.allSettled(PEER_URLS.map(async base=>{
+      const result=await peerGet(base,'/federation/v1/users/search?q='+encodeURIComponent(q));
+      db.prepare("UPDATE network_peers SET node_id=?,last_seen=?,status='online' WHERE url=?").run(result.nodeId||null,now(),base);
+      return (result.users||[]).map(u=>({...u,remote:true,nodeUrl:u.nodeUrl||base}));
+    }));
+    for(const result of remote) if(result.status==='fulfilled') users.push(...result.value);
+    for(let i=0;i<remote.length;i++) if(remote[i].status==='rejected') db.prepare("UPDATE network_peers SET status='offline' WHERE url=?").run(PEER_URLS[i]);
+  }
+  const unique=new Map();
+  for(const user of users) { const key=(user.nodeUrl||'local')+'|'+user.username.toLowerCase(); if(!unique.has(key)) unique.set(key,user); }
+  res.json({users:[...unique.values()].slice(0,50),scope:FEDERATION_SECRET?'federated':'this-node'});
 });
 function conversationBetween(a,b) {
   const found=db.prepare(`SELECT c.id FROM conversations c JOIN members m1 ON m1.conversation_id=c.id AND m1.user_id=? JOIN members m2 ON m2.conversation_id=c.id AND m2.user_id=? LIMIT 1`).get(a,b);
