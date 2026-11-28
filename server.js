@@ -40,6 +40,7 @@ app.use(compression());
 app.use(express.json({ limit: '32kb' }));
 app.use('/api/', rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false }));
 // Native clients only. The HTTP server exposes API endpoints, not a browser messenger.
+app.get('/health',(req,res)=>res.json({ok:true,service:'nifort-api'}));
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: false }, maxHttpBufferSize: 1e6 });
 const uid = () => crypto.randomUUID();
