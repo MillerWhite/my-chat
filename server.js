@@ -83,9 +83,8 @@ app.get('/api/me',auth,(req,res)=>res.json({user:safeUser(req.user)}));
 app.get('/api/users/search',auth,(req,res)=>{
   const q=String(req.query.q||'').trim().replace(/^@/,'').slice(0,30);
   if(q.length<2) return res.json({users:[]});
-  const digits=q.replace(/\D/g,'');
-  const users=db.prepare("SELECT id,username,display_name,avatar FROM users WHERE id<>? AND (username LIKE ? OR display_name LIKE ? OR phone LIKE ?) LIMIT 15").all(req.user.id,'%'+q+'%','%'+q+'%','%'+digits+'%');
-  res.json({users:users.map(safeUser)});
+  const users=db.prepare("SELECT id,username,display_name,avatar FROM users WHERE id<>? AND (username LIKE ? OR display_name LIKE ?) LIMIT 30").all(req.user.id,'%'+q+'%','%'+q+'%');
+  res.json({users:users.map(safeUser),scope:'this-node'});
 });
 function conversationBetween(a,b) {
   const found=db.prepare(`SELECT c.id FROM conversations c JOIN members m1 ON m1.conversation_id=c.id AND m1.user_id=? JOIN members m2 ON m2.conversation_id=c.id AND m2.user_id=? LIMIT 1`).get(a,b);
@@ -106,7 +105,7 @@ app.get('/api/conversations',auth,(req,res)=>{
  JOIN members peer ON peer.conversation_id=c.id AND peer.user_id<>?
  JOIN users u ON u.id=peer.user_id
  LEFT JOIN messages m ON m.id=(SELECT id FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1)
- ORDER BY COALESCE(m.created_at,c.created_at) DESC`).all(req.user.id,req.user.id);
+ WHERE c.kind='direct' ORDER BY COALESCE(m.created_at,c.created_at) DESC`).all(req.user.id,req.user.id);
  res.json({conversations:rows.map(r=>({id:r.id,createdAt:r.created_at,peer:{id:r.other_id,username:r.username,displayName:r.display_name,avatar:r.avatar},lastMessage:r.message_id?{type:r.type,body:r.body,fileUrl:r.file_url,createdAt:r.message_time,senderId:r.sender_id}:null}))});
 });
 
