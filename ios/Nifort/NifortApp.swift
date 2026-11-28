@@ -312,7 +312,7 @@ struct AuthView: View {
                     VStack(alignment: .leading, spacing: 13) {
                         Text("ТВОЁ
 ПРОСТРАНСТВО.")
-                            .font(.system(size: min(proxyWidth * 0.105, 43), weight: .bold, design: .rounded))
+                            .font(.system(size: 39, weight: .bold, design: .rounded))
                             .tracking(-1.9).lineSpacing(-3).foregroundStyle(silver)
                         Text("Общение без лишнего шума.")
                             .font(.system(size: 15, weight: .regular)).foregroundStyle(muted)
@@ -398,7 +398,6 @@ struct AuthView: View {
         .preferredColorScheme(.dark)
     }
 
-    private var proxyWidth: CGFloat { UIScreen.main.bounds.width }
     private func authInputLabel(_ value: String) -> some View {
         Text(value).font(.system(size: 9, weight: .bold, design: .rounded)).tracking(1.8).foregroundStyle(muted)
     }
