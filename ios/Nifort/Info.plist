@@ -7,7 +7,7 @@
   <key>CFBundleDisplayName</key>
   <string>Nifort</string>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>Nifort connects to the network node you choose to deliver chats and messages.</string>
+  <string>Nifort connects securely to the nifort messaging service.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Nifort использует микрофон для записи голосовых сообщений.</string>
   <key>NSAppTransportSecurity</key>
