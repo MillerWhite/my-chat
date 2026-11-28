@@ -96,7 +96,7 @@ struct NifortApp: App {
         player = AVPlayer(url: url)
         player?.play()
     }
-    func logout() { token = nil; selected = nil; messages = []; conversations = []; Keychain.delete("token") }
+    func logout() { token = nil; selected = nil; messages = []; conversations = []; Keychain.delete("token"); UserDefaults.standard.removeObject(forKey: "user_id") }
     func refresh() async {
         guard token != nil else { return }
         do {
