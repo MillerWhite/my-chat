@@ -121,7 +121,13 @@ struct NifortApp: App {
         do {
             let found: UsersResponse = try await request("/api/users/search?q=\(username.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? username)")
             guard let user = found.users.first else { throw APIError.message("Пользователь не найден") }
-            let created: NewConversationResponse = try await request("/api/conversations", body: ["userId": user.id])
+            let created: NewConversationResponse
+            if user.remote == true {
+                guard let nodeUrl = user.nodeUrl else { throw APIError.message("Узел пользователя не передал адрес") }
+                created = try await request("/api/conversations/remote", body: ["nodeUrl": nodeUrl, "remoteUserId": user.id, "username": user.username, "displayName": user.displayName])
+            } else {
+                created = try await request("/api/conversations", body: ["userId": user.id])
+            }
             await refresh()
             if let item = conversations.first(where: { $0.id == created.conversationId }) { await open(item) }
         } catch { self.error = error.localizedDescription }
@@ -258,7 +264,7 @@ struct Conversation: Decodable, Identifiable { let id: String; let peer: Peer; l
 struct Peer: Decodable { let id: String; let username: String; let displayName: String }
 struct LastMessage: Decodable { let type: String; let body: String?; let createdAt: String }
 struct Message: Decodable, Identifiable { let id: String; let senderId: String; let type: String; let body: String?; let fileUrl: String?; let duration: Double? }
-struct User: Decodable { let id: String; let username: String; let displayName: String }
+struct User: Decodable { let id: String; let username: String; let displayName: String; let nodeUrl: String?; let nodeId: String?; let remote: Bool? }
 struct ConversationsResponse: Decodable { let conversations: [Conversation] }
 struct MessagesResponse: Decodable { let messages: [Message] }
 struct UsersResponse: Decodable { let users: [User] }
