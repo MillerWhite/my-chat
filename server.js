@@ -64,17 +64,20 @@ app.post('/federation/v1/messages',requireFederation,(req,res)=>{
  const recipient=db.prepare('SELECT id FROM users WHERE id=?').get(toUserId);
  if(!recipient) return res.status(404).json({error:'Recipient not found on this node'});
  const shadow=shadowAccount(fromNode,fromUser);
- let conversation;
- if(db.prepare('SELECT 1 FROM conversations WHERE id=?').get(conversationId)) {
-  conversation=db.prepare('SELECT * FROM conversations WHERE id=?').get(conversationId);
-  if(conversation.remote_node_url!==fromNode||!isMember(conversationId,toUserId)) return res.status(403).json({error:'Conversation binding mismatch'});
- } else {
-  const localConversationId=uid(),ts=now();
-  db.prepare("INSERT INTO conversations(id,created_at,kind,remote_node_url,remote_peer_id,remote_conversation_id) VALUES(?,?,'direct',?,?,?)").run(localConversationId,ts,fromNode,fromUser.id,conversationId);
-  db.prepare('INSERT INTO members(conversation_id,user_id) VALUES(?,?)').run(localConversationId,toUserId);
-  db.prepare('INSERT INTO members(conversation_id,user_id) VALUES(?,?)').run(localConversationId,shadow.id);
-  conversation={id:localConversationId};
- }
+ let conversation=db.prepare('SELECT * FROM conversations WHERE remote_node_url=? AND remote_conversation_id=?').get(fromNode,conversationId);
+ if(!conversation) {
+  const possibleLocal=db.prepare('SELECT * FROM conversations WHERE id=?').get(conversationId);
+  if(possibleLocal) {
+   if(possibleLocal.remote_node_url!==fromNode||!isMember(conversationId,toUserId)) return res.status(403).json({error:'Conversation binding mismatch'});
+   conversation=possibleLocal;
+  } else {
+   const localConversationId=uid(),ts=now();
+   db.prepare("INSERT INTO conversations(id,created_at,kind,remote_node_url,remote_peer_id,remote_conversation_id) VALUES(?,?,'direct',?,?,?)").run(localConversationId,ts,fromNode,fromUser.id,conversationId);
+   db.prepare('INSERT INTO members(conversation_id,user_id) VALUES(?,?)').run(localConversationId,toUserId);
+   db.prepare('INSERT INTO members(conversation_id,user_id) VALUES(?,?)').run(localConversationId,shadow.id);
+   conversation={id:localConversationId};
+  }
+ } else if(!isMember(conversation.id,toUserId)) return res.status(403).json({error:'Conversation membership mismatch'});
  const m={id:String(message.id||uid()),conversation_id:conversation.id,sender_id:shadow.id,type:'text',body:String(message.body).slice(0,4000),file_url:null,duration:0,created_at:String(message.createdAt||now())};
  db.prepare('INSERT OR IGNORE INTO messages(id,conversation_id,sender_id,type,body,file_url,duration,created_at) VALUES(@id,@conversation_id,@sender_id,@type,@body,@file_url,@duration,@created_at)').run(m);
  const out=formatMessage({...m,username:shadow.username,display_name:shadow.display_name});
