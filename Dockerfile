@@ -6,8 +6,8 @@ COPY server.js ./
 ENV NODE_ENV=production
 ENV HOST=0.0.0.0
 ENV PORT=3000
-ENV DATA_DIR=/data
-RUN mkdir -p /data
+ENV DATA_DIR=/app/data
+RUN mkdir -p /app/data && chmod 777 /app/data
 EXPOSE 3000
-VOLUME ["/data"]
+VOLUME ["/app/data"]
 CMD ["node","server.js"]
