@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
+using System.Windows.Media;
 using System.Diagnostics;
 using NAudio.Wave;
 
@@ -37,6 +38,55 @@ public partial class MainWindow : Window {
     private async void MessageInput_KeyDown(object sender,KeyEventArgs e) { if(e.Key==Key.Enter){e.Handled=true;await SendMessage();} }
     private async Task SendMessage() { if(active==null||string.IsNullOrWhiteSpace(MessageInput.Text))return; var text=MessageInput.Text; MessageInput.Clear(); try { await Post<JsonElement>("/api/messages",new {conversationId=active.Id,type="text",body=text}); await RefreshAsync(); } catch(Exception ex){MessageBox.Show(ex.Message,"nifort");} }
     private async void NewChat_Click(object sender,RoutedEventArgs e) { var name=Microsoft.VisualBasic.Interaction.InputBox("Логин пользователя","Новый диалог"); if(string.IsNullOrWhiteSpace(name))return; try { var users=await Get<UsersResult>("/api/users/search?q="+Uri.EscapeDataString(name)); var u=users.Users.FirstOrDefault(); if(u==null)throw new Exception("Пользователь не найден"); await Post<JsonElement>("/api/conversations",new {userId=u.Id}); await RefreshAsync(); } catch(Exception ex){MessageBox.Show(ex.Message,"nifort");} }
+    private async void Record_Click(object sender,RoutedEventArgs e) {
+        if (recorder == null) {
+            if (active == null) { MessageBox.Show("Сначала откройте диалог.","nifort"); return; }
+            try {
+                recordingPath=Path.Combine(Path.GetTempPath(),"nifort-"+Guid.NewGuid()+".wav");
+                var format=new WaveFormat(44100,1);
+                writer=new WaveFileWriter(recordingPath,format);
+                recorder=new WaveInEvent { WaveFormat=format };
+                recorder.DataAvailable += (_,a) => writer?.Write(a.Buffer,0,a.BytesRecorded);
+                recorder.StartRecording();
+                recordingClock=Stopwatch.StartNew();
+                RecordButton.Content="■";
+                RecordButton.Background=new SolidColorBrush(Color.FromRgb(110,35,35));
+            } catch(Exception ex) { recorder?.Dispose(); recorder=null; writer?.Dispose(); writer=null; MessageBox.Show(ex.Message,"Микрофон"); }
+            return;
+        }
+        try {
+            var current=recorder;
+            var stopped=new TaskCompletionSource<bool>();
+            current.RecordingStopped += (_,_) => stopped.TrySetResult(true);
+            current.StopRecording();
+            await stopped.Task;
+            current.Dispose(); recorder=null;
+            writer?.Dispose(); writer=null;
+            var duration=recordingClock?.Elapsed.TotalSeconds ?? 0;
+            recordingClock?.Stop();
+            RecordButton.Content="◉";
+            RecordButton.Background=new SolidColorBrush(Color.FromRgb(37,45,36));
+            if(recordingPath!=null) await UploadAndSendVoice(recordingPath,duration);
+        } catch(Exception ex) { MessageBox.Show(ex.Message,"Голосовое сообщение"); }
+    }
+    private async Task UploadAndSendVoice(string path,double duration) {
+        var bytes=await File.ReadAllBytesAsync(path);
+        using var form=new MultipartFormDataContent();
+        var audio=new ByteArrayContent(bytes); audio.Headers.ContentType=new System.Net.Http.Headers.MediaTypeHeaderValue("audio/wav");
+        form.Add(audio,"file","voice.wav");
+        using var request=new HttpRequestMessage(HttpMethod.Post,Api+"/api/upload"){Content=form};
+        request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);
+        using var response=await Http.SendAsync(request);
+        var json=await response.Content.ReadAsStringAsync();
+        if(!response.IsSuccessStatusCode) throw new Exception(json);
+        var uploaded=JsonSerializer.Deserialize<UploadResult>(json,Json)!;
+        await Post<JsonElement>("/api/messages",new {conversationId=active!.Id,type="voice",fileUrl=uploaded.Url,duration=duration.ToString(System.Globalization.CultureInfo.InvariantCulture)});
+        try { File.Delete(path); } catch { }
+        await RefreshAsync();
+    }
+    private void PlayVoice_Click(object sender,RoutedEventArgs e) {
+        if(sender is Button { Tag: string path } && !string.IsNullOrWhiteSpace(path)) { mediaPlayer.Open(new Uri(Api+path)); mediaPlayer.Play(); }
+    }
     private void Logout_Click(object sender,RoutedEventArgs e){timer.Stop();token=null;chats.Clear();messages.Clear();active=null;AuthOverlay.Visibility=Visibility.Visible;}
 }
 public record CodeResult(bool Ok,string? DebugCode);
@@ -44,7 +94,7 @@ public record AuthResult(string Token,User User);
 public record User(string Id,string Username,string DisplayName);
 public record Peer(string Id,string Username,string DisplayName);
 public record LastMessage(string Type,string? Body,string CreatedAt);
-public record Conversation(string Id,Peer Peer,LastMessage? LastMessage){public string Preview=>LastMessage?.Body??"Начните общение";}
+public record Conversation(string Id,Peer Peer,LastMessage? LastMessage){public string Preview=>LastMessage?.Type=="voice"?"Голосовое сообщение":LastMessage?.Body??"Начните общение";}
 public record Message(string Id,string SenderId,string Type,string? Body,string? FileUrl,double? Duration){public string DisplayBody=>Type=="voice"?$"Голосовое сообщение · {Math.Round(Duration??0)} сек":Body??"";public bool HasVoice=>Type=="voice"&&!string.IsNullOrEmpty(FileUrl);}
 public record UploadResult(string Url,string Mime,int Size);
 public record ConversationsResult(List<Conversation> Conversations);
