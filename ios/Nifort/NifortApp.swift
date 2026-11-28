@@ -141,7 +141,7 @@ struct NifortApp: App {
             if let item = conversations.first(where: { $0.id == created.conversationId }) { await open(item) }
         } catch { self.error = error.localizedDescription }
     }
-    func createGroup(title: String, description: String) async { do { let _: Group = try await request("/api/groups", body: ["title": title, "description": description]); await refresh() } catch { self.error = error.localizedDescription } }
+    func createGroup(title: String, description: String) async { do { let _: GroupResponse = try await request("/api/groups", body: ["title": title, "description": description]); await refresh() } catch { self.error = error.localizedDescription } }
     func searchChannels(_ query: String) async { do { let q=query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query; let r: ChannelsResponse=try await request("/api/channels?q="+q); channels=r.channels } catch { self.error=error.localizedDescription } }
     func createChannel(title: String, username: String, description: String) async { do { let _: Channel=try await request("/api/channels",body:["title":title,"username":username,"description":description,"isPublic":"true"]); await refresh() } catch { self.error=error.localizedDescription } }
     func openChannel(_ channel: Channel) async { selectedChannel=channel; do { let r: ChannelMessagesResponse=try await request("/api/channels/"+channel.id+"/messages"); channelMessages=r.messages } catch { self.error=error.localizedDescription } }
@@ -801,7 +801,7 @@ struct ChannelMessage: Decodable, Identifiable { let id: String; let body: Strin
 struct ChannelSender: Decodable { let id: String; let username: String; let displayName: String }
 struct ChannelMessagesResponse: Decodable { let messages: [ChannelMessage] }
 struct ChannelPublishResponse: Decodable { let message: ChannelMessage }
-struct Group: Decodable { let id: String; let title: String; let description: String; let createdAt: String }
+struct GroupResponse: Decodable { let id: String; let title: String; let description: String; let createdAt: String }
 struct MessagesResponse: Decodable { let messages: [Message] }
 struct UsersResponse: Decodable { let users: [User] }
 struct NewConversationResponse: Decodable { let conversationId: String }
