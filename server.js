@@ -58,6 +58,8 @@ async function sendPhoneCode(phone, code) {
 app.post('/api/auth/request-code', rateLimit({windowMs:15*60_000,limit:4}), async (req,res)=>{
   const phone=String(req.body.phone||'').replace(/[\s()-]/g,'');
   if (!/^\+[1-9]\d{7,14}$/.test(phone)) return res.status(400).json({error:'Введите номер в международном формате, например +79991234567'});
+  const previous=db.prepare('SELECT created_at FROM phone_codes WHERE phone=?').get(phone);
+  if(previous && Date.now()-previous.created_at<60_000) return res.status(429).json({error:'Подождите минуту перед повторным запросом'});
   const code=String(crypto.randomInt(100000,1000000));
   try {
     await sendPhoneCode(phone,code);
@@ -114,7 +116,8 @@ app.get('/api/me',auth,(req,res)=>res.json({user:safeUser(req.user)}));
 app.get('/api/users/search',auth,(req,res)=>{
   const q=String(req.query.q||'').trim().replace(/^@/,'').slice(0,30);
   if(q.length<2) return res.json({users:[]});
-  const users=db.prepare("SELECT id,username,display_name,avatar FROM users WHERE id<>? AND (username LIKE ? OR display_name LIKE ?) LIMIT 15").all(req.user.id,'%'+q+'%','%'+q+'%');
+  const digits=q.replace(/\\D/g,'');
+  const users=db.prepare("SELECT id,username,display_name,avatar FROM users WHERE id<>? AND (username LIKE ? OR display_name LIKE ? OR phone LIKE ?) LIMIT 15").all(req.user.id,'%'+q+'%','%'+q+'%','%'+digits+'%');
   res.json({users:users.map(safeUser)});
 });
 function conversationBetween(a,b) {
