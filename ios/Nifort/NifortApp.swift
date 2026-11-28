@@ -135,6 +135,7 @@ struct NifortApp: App {
             if let item = conversations.first(where: { $0.id == created.conversationId }) { await open(item) }
         } catch { self.error = error.localizedDescription }
     }
+    func createGroup(title: String, description: String) async { do { let _: Group = try await request("/api/groups", body: ["title": title, "description": description]); await refresh() } catch { self.error = error.localizedDescription } }
     private func request<T: Decodable>(_ path: String, body: [String: String]? = nil) async throws -> T {
         var req = URLRequest(url: URL(string: path, relativeTo: base)!.absoluteURL)
         req.httpMethod = body == nil ? "GET" : "POST"
