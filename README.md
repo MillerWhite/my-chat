@@ -43,7 +43,7 @@ $env:NODE_ENV = "development"
 npm start
 ```
 
-The node listens on port 3000. The native clients currently have a development placeholder API address; configure it to the address of the node before connecting.
+The node listens on port 3000. In the iPhone app, enter the node URL on the sign-in screen. For Windows, set the `NIFORT_NODE_URL` environment variable before launching the app. If the node runs on another PC in your home network, use that PC's LAN IP and port 3000; `127.0.0.1` refers to the same device only.
 
 ## Configure a federated node
 
@@ -65,6 +65,7 @@ Install the .NET 8 SDK:
 
 ```powershell
 dotnet build windows/Nifort/Nifort.csproj -c Release
+$env:NIFORT_NODE_URL = "http://127.0.0.1:3000"
 dotnet run --project windows/Nifort/Nifort.csproj
 ```
 
