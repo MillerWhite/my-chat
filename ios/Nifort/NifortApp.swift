@@ -220,12 +220,14 @@ struct ChatHomeView: View {
     @State private var showNew = false
     @State private var showGroup = false
     @State private var showChannels = false
+    @State private var section = "Чаты"
     var body: some View {
         NavigationSplitView {
             VStack(spacing: 0) {
                 HStack { Text("nifort.").font(.largeTitle.bold()); Spacer(); Button { showGroup = true } label: { Image(systemName: "person.3.fill").foregroundStyle(.mint) }; Button { showChannels = true } label: { Image(systemName: "megaphone.fill").foregroundStyle(.mint) }; Button { showNew = true } label: { Image(systemName: "plus.circle.fill").font(.title2).foregroundStyle(.mint) } }
                     .padding()
-                List(m.conversations) { c in
+                HStack { Button("Чаты") { section = "Чаты" }.foregroundStyle(section == "Чаты" ? .mint : .white.opacity(0.55)); Spacer(); Button("Группы") { section = "Группы" }.foregroundStyle(section == "Группы" ? .mint : .white.opacity(0.55)) }.padding(.horizontal).padding(.bottom, 8)
+                List(m.conversations.filter { section == "Группы" ? $0.kind == "group" : $0.kind != "group" }) { c in
                     Button { Task { await m.open(c) } } label: {
                         HStack(spacing: 12) {
                             Circle().fill(LinearGradient(colors: [.mint.opacity(0.8), .blue.opacity(0.35)], startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 44,height: 44).overlay(Text(String(c.peer.displayName.prefix(1))).font(.headline).foregroundStyle(.black))
